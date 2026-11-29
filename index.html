@@ -493,6 +493,20 @@
     async reset(id) {
       await deleteDoc(doc(db, APPROVAL_COLLECTION, id));
     },
+    // 🆕 승인 기록의 일부만 고치기 (PIN 재설정 요청·확인 등)
+    async patch(id, fields) {
+      await setDoc(
+        doc(db, APPROVAL_COLLECTION, id),
+        { ...fields, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    },
+    // 🆕 PIN 재설정 요청이 있는 사람만 (관리자 알림용 - 요청 건수만큼만 읽어요)
+    async listResetRequests() {
+      const q = query(collection(db, APPROVAL_COLLECTION), where("resetRequest.at", ">", ""));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
     async deleteAll() {
       const snap = await getDocs(collection(db, APPROVAL_COLLECTION));
       await Promise.all(snap.docs.map((d) => deleteDoc(doc(db, APPROVAL_COLLECTION, d.id))));
@@ -722,11 +736,11 @@
 </script>
 
 <!-- 이 앱만의 로그인정보/캐시 저장 구분용 (경산 휴가앱과 데이터 안 섞이게) - 이 값은 바꾸지 마세요 -->
-<script>window.APP_STORAGE_SUFFIX = "_test";</script>
+<script>window.APP_STORAGE_SUFFIX = "_my";</script>
 <!-- 테스트 모드 스위치: 실사용 전환 시 false로만 바꾸면 돼요 -->
 <script>window.APP_TEST_MODE = true;</script>
 
-<script src="app.js?v=20261130my5"></script>
+<script src="app.js?v=20261129my3"></script>
 
 <script>
   if ("serviceWorker" in navigator) {
