@@ -3483,6 +3483,9 @@ function MainScreen({
   useEffect(() => {
     window.__vacHolidaySet = holidaySet;
   }, [holidaySet]);
+  useEffect(() => {
+    window.__vacSuperAdmin = !!isSuperAdmin;
+  }, [isSuperAdmin]);
   const toggleWatch_ = async dateStr => {
     if (!window.WatchAPI) return alert("잠시 후 다시 시도해 주세요.");
     const me = realCurrentUser;
@@ -4196,7 +4199,7 @@ function MainScreen({
       });
       renumberDayPriorities(selectedDate, record.branch);
     });
-  };
+    };
   const submitVacationRecord = (priority, capacityGuard, existingOffDuty) => {
     const docId = `${currentUser.id}_${selectedDate}`; // 직원ID_날짜 고정 ID - 중복 신청 원천 차단
     const companionType = NIGHT_COMPANION_TYPE_MAP[formType];
@@ -8401,7 +8404,7 @@ function LotteryAdminPanel({
       invalidateCachedList(LOTTERY_EVENTS_CACHE_KEY);
       load();
     }).catch(err => alert("마감 실패: " + (err && err.message ? err.message : err)));
-    };
+  };
   const handleRemoveEvent = event => {
     if (!confirm(`"${event.year}년 ${event.holidayName}" 이벤트를 완전히 삭제할까요?\n응모 기록도 함께 삭제되고, 되돌릴 수 없어요.`)) return;
     const entries = entriesByEvent[event.id] || [];
@@ -9057,7 +9060,7 @@ function notifyVacancy_(branch, dateStr) {
   try {
     const team = FILL_PUSH_TEAM[branch];
     if (!team || !FILL_PUSH_URL || !dateStr || dateStr < todayStr() || !window.WatchAPI) return;
-    if (isEvenMonthDay1Today_()) return; // 짝수달 1일은 폰 알림 안 보내요
+    if (isEvenMonthDay1Today_() && !window.__vacSuperAdmin) return; // 짝수달 1일은 폰 알림 안 보내요 (슈퍼관리자가 시험할 때만 예외)
     const prev = addDaysStr_(dateStr, -1);
     Promise.all([window.WatchAPI.getMonth(branch, dateStr.slice(0, 7)), VacFacade.getByRange(prev, dateStr, branch)]).then(([watches, recs]) => {
       const watchers = Object.values(watches[dateStr] || {}).map(w => w && w.name).filter(Boolean);
@@ -10502,7 +10505,7 @@ function FillStatusPanel({
     onClick: () => changeMonth(1)
   }, "›")), /*#__PURE__*/React.createElement("div", {
     style: cal.weekRow
-    }, WEEKDAYS.map((w, i) => /*#__PURE__*/React.createElement("div", {
+  }, WEEKDAYS.map((w, i) => /*#__PURE__*/React.createElement("div", {
     key: w,
     style: {
       color: i === 0 ? "#ff8a80" : i === 6 ? "#8ecdff" : "#c9d4de"
