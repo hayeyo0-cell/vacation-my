@@ -3105,7 +3105,9 @@ function MainScreen({
   const [actingAsManager, setActingAsManager] = useState(false);
   const currentUser = realCurrentUser;
   const isAdmin = isAdminUser(currentUser);
-  const isMidManager = isMidManagerUser(currentUser, managers) || isSuperAdmin && actingAsManager;
+  // 슈퍼관리자와 문양 관리자(홍진희·박소진)는 운용 화면으로 전환할 수 있어요 (충당 현황 시험용)
+  const canActAsManager = isSuperAdmin || isAdminUser(currentUser);
+  const isMidManager = isMidManagerUser(currentUser, managers) || canActAsManager && actingAsManager;
   // 🆕 자리 변경 적용일이 지났으면, 관리자·운용이 앱을 켤 때 그 사람들 기록을 새 자리 번호로 자동 정리해요
   useEffect(() => {
     if (!(isAdmin || isSuperAdmin || isMidManagerUser(currentUser, managers))) return;
@@ -4016,7 +4018,7 @@ function MainScreen({
   };
 
   // 이미 등록된 기록에 나중에 비고(메모)를 추가/수정 - 운용(중간관리자)만
-  const handleStartNoteEdit = record => {
+const handleStartNoteEdit = record => {
     setEditingNoteId(record.id);
     setNoteInput(record.note || "");
   };
@@ -5060,7 +5062,7 @@ function MainScreen({
   }, currentUser === null || currentUser === void 0 ? void 0 : currentUser.name, "님"), isMidManager && /*#__PURE__*/React.createElement("button", {
     style: cal.switchUserBtn,
     onClick: onSwitchUser
-  }, "전환"), isSuperAdmin && actingAsManager && /*#__PURE__*/React.createElement("span", {
+  }, "전환"), canActAsManager && actingAsManager && /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: "11px",
       fontWeight: 700,
@@ -5124,7 +5126,7 @@ function MainScreen({
       padding: "0 12px"
     },
     onClick: () => openPanel(setShowHyuchungdangAdmin)
-  }, headerBtnInner_("🔁", "휴충당 현황")), (isMidManager || isAdmin) && !ghosting && canSeeFill && /*#__PURE__*/React.createElement("button", {
+  }, headerBtnInner_("🔁", "휴충당 현황")), isMidManager && !ghosting && canSeeFill && /*#__PURE__*/React.createElement("button", {
     style: {
       ...HEADER_ICON_BTN_,
       width: "auto",
@@ -6026,7 +6028,7 @@ function MainScreen({
         fontSize: "13px",
         padding: "10px 0"
       }
-    }, "이 날짜는 보장인원이 다 찼어요 (여유 0명)") : /*#__PURE__*/React.createElement("button", {
+      }, "이 날짜는 보장인원이 다 찼어요 (여유 0명)") : /*#__PURE__*/React.createElement("button", {
       style: modal.addBtn,
       onClick: () => setShowRegisterForm(true)
     }, "+ 휴가 신청")), isMidManager && /*#__PURE__*/React.createElement("button", {
@@ -6100,7 +6102,7 @@ function MainScreen({
     onClick: e => e.stopPropagation()
   }, /*#__PURE__*/React.createElement("div", {
     style: modal.dateTitle
-  }, "⚙️ 관리자 메뉴"), isSuperAdmin && /*#__PURE__*/React.createElement("button", {
+  }, "⚙️ 관리자 메뉴"), canActAsManager && /*#__PURE__*/React.createElement("button", {
     style: {
       ...styles.button,
       background: "#E6F1FB",
@@ -8036,7 +8038,7 @@ function LotteryAdminPanel({
     if (!confirm(`"${event.year}년 ${event.holidayName}" 응모를 지금 마감할까요?\n마감 후에는 추첨을 실행할 수 있어요.`)) return;
     window.LotteryAPI.updateEvent(event.id, {
       status: "마감"
-    }).then(() => {
+      }).then(() => {
       invalidateCachedList(LOTTERY_EVENTS_CACHE_KEY);
       load();
     }).catch(err => alert("마감 실패: " + (err && err.message ? err.message : err)));
@@ -10048,6 +10050,7 @@ function HyuchungdangAdminPanel({
   const gridRef = useRef(null);
   const [slideX, setSlideX] = useState(0);
   const [slideTransition, setSlideTransition] = useState(false);
+
   // 날짜 상세 팝업 스와이프용 (휴가 상세창과 동일한 방식)
   const dayTouchStartX = useRef(null);
   const dayGridRef = useRef(null);
