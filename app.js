@@ -2099,6 +2099,7 @@ function formatEntryTime(ts, dateOnly) {
   const mm = String(date.getMinutes()).padStart(2, "0");
   return `${mo}/${dd} ${hh}:${mm} 입력`;
 }
+
 // createdAt(Firestore Timestamp)에서 "YYYY-MM-DD"만 추출 (순번 수정 가능 여부 판단용 - "그날 신청한 기록"인지 확인)
 function formatEntryDateOnly(ts) {
   if (!ts) return "";
@@ -6432,7 +6433,12 @@ function MainScreen({
     onChangePin: ghosting ? null : onChangePin,
     onClose: closeModal,
     employees: employees,
-    holidaySet: holidaySet
+    holidaySet: holidaySet,
+    onGoDate: d => {
+      setShowMyVacations(false);
+      goToWatchDate_(d);
+    },
+    onWatchChange: () => setMyWatchDates(getMyWatches_(realCurrentUser))
   })), showLotteryAdmin && /*#__PURE__*/React.createElement(ErrorBoundary, {
     onClose: closeModal
   }, /*#__PURE__*/React.createElement(LotteryAdminPanel, {
@@ -7127,6 +7133,12 @@ const GUIDE_ITEMS = [{
 }, {
   q: "PIN을 잊었어요.",
   a: ["로그인 화면의 **PIN을 잊으셨나요? 관리자에게 재설정 요청**을 눌러주세요. 관리자에게 따로 연락하지 않아도 앱으로 알림이 가요.", "관리자가 확인한 뒤 앱을 다시 열고 같은 버튼(또는 **관리자가 확인했는지 보기**)을 누르면 **새 PIN**을 정할 수 있어요.", "• **쓰던 폰**에서 요청했으면 새 PIN을 정하면 **바로 사용**할 수 있어요.", "• **새 폰**에서 요청했으면 새 PIN을 정한 뒤 **관리자 승인을 한 번 더** 받아요.", "휴가 기록은 지워지지 않고 그대로 남아 있어요."]
+}, {
+  q: "보장인원이 다 찬 날짜에 자리가 나면 알 수 있나요?",
+  a: ["네. 다 찬 날짜를 누르면 **🔔 자리 나면 알려주기** 버튼이 있어요.", "누가 그날 휴가를 취소해서 자리가 생기면 **폰 알림**이 오고, 휴가앱을 열 때도 **팝업**으로 알려줘요.", "관심 등록한 사람 **모두에게 동시에** 알려요. **먼저 신청한 분**이 자리를 가져가요.", "처음 누를 때 알림 허용 창이 뜨면 **허용**을 눌러주세요. (폰 설정 → 애플리케이션 → 휴가앱 → 알림)", "**짝수달 1일**은 폰 알림 없이 팝업으로만 알려줘요.", "관심 등록한 날짜는 **🗓️ 내 휴가현황 → 🔔 관심 날짜**에서 보고, 신청하거나 **해제**할 수 있어요. 그 날짜에 신청하면 자동으로 지워져요."]
+}, {
+  q: "내 휴가를 다른 사람에게 양보할 수 있나요?",
+  a: ["네. 보장인원이 다 찬 날 내 휴가를 다른 분께 넘기고 싶으면 **운용에 말씀해 주세요.** 운용이 앱에서 양보 처리해요.", "받는 분은 **내 순번을 그대로** 이어받아요. 내 기록은 \"○○님에게 양보\"로 취소 처리돼요.", "야간·비번처럼 이틀이 이어진 휴가는 **두 날짜 모두** 양보해 달라고 말씀해 주세요."]
 }];
 
 // "**굵게**" 표시를 실제 굵은 글씨로 바꿔요
@@ -7333,9 +7345,56 @@ function MyVacationsPanel({
   onChangePin,
   onClose,
   employees,
-  holidaySet
+  holidaySet,
+  onGoDate,
+  onWatchChange
 }) {
   const [list, setList] = useState([]);
+  // 접었다 펴는 칸 - 휴충당 신청현황 / 관심 날짜 (처음엔 접혀 있어요)
+  const [showHyu, setShowHyu] = useState(false);
+  const [showWatch, setShowWatch] = useState(false);
+  const [watchInfo, setWatchInfo] = useState([]); // [{date, remain}]
+  useEffect(() => {
+    const dates = getMyWatches_(currentUser).slice(0, 10);
+    if (!dates.length) return;
+    setWatchInfo(dates.map(d => ({
+      date: d,
+      remain: null
+    })));
+    waitForFirestore().then(() => Promise.all(dates.map(d => VacFacade.getByRange(addDaysStr_(d, -1), d, currentUser.branch).then(recs => {
+      const act = x => (recs || []).filter(v => v.date === x && v.branch === currentUser.branch && v.status !== "취소됨");
+      const dayAct = act(d);
+      if (dayAct.some(v => v.employeeId === currentUser.id)) return {
+        date: d,
+        done: true
+      };
+      const capacity = gyeongsanCapacity(currentUser.branch, d, dayAct, holidaySet, act(addDaysStr_(d, -1)));
+      return {
+        date: d,
+        remain: capacity - dayAct.filter(v => isCapacityType(v.vacationType)).length
+      };
+    }).catch(() => ({
+      date: d,
+      remain: null
+    }))))).then(res => {
+      const doneDates = res.filter(r => r.done).map(r => r.date);
+      if (doneDates.length) {
+        doneDates.forEach(d => window.WatchAPI && window.WatchAPI.remove(currentUser.branch, d, currentUser.id).catch(() => {}));
+        setMyWatches_(currentUser, getMyWatches_(currentUser).filter(d => !doneDates.includes(d)));
+        if (onWatchChange) onWatchChange();
+      }
+      setWatchInfo(res.filter(r => !r.done));
+    });
+  }, []);
+  const removeWatch_ = dateStr => {
+    if (!confirm(`${dateStr} 관심 등록을 해제할까요?`)) return;
+    const done = () => {
+      setMyWatches_(currentUser, getMyWatches_(currentUser).filter(d => d !== dateStr));
+      setWatchInfo(prev => prev.filter(r => r.date !== dateStr));
+      if (onWatchChange) onWatchChange();
+    };
+    (window.WatchAPI ? window.WatchAPI.remove(currentUser.branch, dateStr, currentUser.id) : Promise.resolve()).then(done).catch(err => alert("해제 실패: " + (err && err.message ? err.message : err)));
+  };
   const [yearStats, setYearStats] = useState([]); // 올해 종류별 보장휴가 사용 개수
   const [hyuchungdangList, setHyuchungdangList] = useState([]); // 내가 신청한 휴충당 목록 (경산 전용, 신청중+취소됨 둘 다)
   const [hyuchungdangConfirmedCount, setHyuchungdangConfirmedCount] = useState(0); // 올해 확정 휴충당 개수
@@ -7580,15 +7639,17 @@ function MyVacationsPanel({
       display: "flex",
       justifyContent: "space-between",
       alignItems: "center",
-      marginBottom: "6px"
-    }
+      marginBottom: showHyu ? "6px" : 0,
+      cursor: "pointer"
+    },
+    onClick: () => setShowHyu(v => !v)
   }, /*#__PURE__*/React.createElement("div", {
     style: {
-      fontSize: "12px",
-      fontWeight: 700,
-      color: "#e08a20"
+      fontSize: "14px",
+      fontWeight: 800,
+      color: "#854F0B"
     }
-  }, "🔁 신청한 휴충당"), /*#__PURE__*/React.createElement("div", {
+  }, showHyu ? "▼ " : "▶ ", "🔁 휴충당 신청현황 ", hyuchungdangList.length, "건"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: "12px",
       color: "#888"
@@ -7597,7 +7658,7 @@ function MyVacationsPanel({
     style: {
       color: "#e08a20"
     }
-  }, hyuchungdangConfirmedCount, "건"))), hyuchungdangList.map(r => {
+  }, hyuchungdangConfirmedCount, "건"), showHyu ? "" : " · 눌러서 보기")), showHyu && hyuchungdangList.map(r => {
     const cancelled = r.status === "취소됨";
     const confirmed = !cancelled && r.confirmedBy && r.substituteDia;
     return /*#__PURE__*/React.createElement("div", {
@@ -7630,7 +7691,99 @@ function MyVacationsPanel({
       },
       onClick: () => handleCancelMyHyuchungdang(r.id)
     }, "취소"));
-  })), /*#__PURE__*/React.createElement("div", {
+  })), !loading && watchInfo.length > 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      background: "#F2FBF7",
+      border: "1px solid #9FE1CB",
+      borderRadius: "10px",
+      padding: "10px 14px",
+      marginBottom: "16px"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: "6px",
+      cursor: "pointer"
+    },
+    onClick: () => setShowWatch(v => !v)
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: "14px",
+      fontWeight: 800,
+      color: "#085041",
+      flex: 1
+    }
+  }, showWatch ? "▼ " : "▶ ", "🔔 관심 날짜 ", watchInfo.length, "건"), watchInfo.some(r => r.remain > 0) && /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: "12px",
+      fontWeight: 800,
+      color: "#fff",
+      background: "#1D9E75",
+      borderRadius: "999px",
+      padding: "2px 8px"
+    }
+  }, "자리 있음 ", watchInfo.filter(r => r.remain > 0).length), !showWatch && /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: "12px",
+      color: "#0F6E56"
+    }
+  }, "눌러서 보기")), showWatch && watchInfo.map(r => {
+    const open = r.remain > 0;
+    return /*#__PURE__*/React.createElement("div", {
+      key: r.date,
+      style: {
+        display: "flex",
+        alignItems: "center",
+        gap: "8px",
+        padding: "8px 0",
+        borderTop: "1px solid #d7efe5",
+        marginTop: "6px"
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: "14px",
+        fontWeight: 800,
+        color: "#1b3a5c",
+        minWidth: "80px"
+      }
+    }, r.date.slice(5).replace("-", "/"), " (", weekdayShort(r.date), ")"), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: "12px",
+        fontWeight: 700,
+        flex: 1,
+        color: r.remain == null ? "#888" : open ? "#0F6E56" : "#c62828"
+      }
+    }, r.remain == null ? "확인 중..." : open ? `여유 ${r.remain}명 · 신청 가능!` : "여유 0명 · 대기 중"), open && onGoDate && /*#__PURE__*/React.createElement("button", {
+      style: {
+        fontSize: "13px",
+        color: "#fff",
+        background: "#1b3a5c",
+        border: "none",
+        borderRadius: "8px",
+        padding: "4px 10px",
+        cursor: "pointer"
+      },
+      onClick: () => onGoDate(r.date)
+    }, "신청"), /*#__PURE__*/React.createElement("button", {
+      style: {
+        fontSize: "13px",
+        color: "#c62828",
+        background: "#fff",
+        border: "1px solid #f0b4b4",
+        borderRadius: "8px",
+        padding: "4px 10px",
+        cursor: "pointer"
+      },
+      onClick: () => removeWatch_(r.date)
+    }, "해제"));
+  }), showWatch && /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: "11px",
+      color: "#6b7280",
+      marginTop: "4px"
+    }
+  }, "자리가 나면 관심 등록한 모두에게 동시에 알려요 · 먼저 신청한 분이 가져가요")), /*#__PURE__*/React.createElement("div", {
     style: modal.countText
   }, "오늘부터 이후 신청 내역이에요"), loading && /*#__PURE__*/React.createElement("div", {
     style: {
@@ -10507,7 +10660,7 @@ function FillStatusPanel({
     onClick: () => changeMonth(1)
   }, "›")), /*#__PURE__*/React.createElement("div", {
     style: cal.weekRow
-    }, WEEKDAYS.map((w, i) => /*#__PURE__*/React.createElement("div", {
+  }, WEEKDAYS.map((w, i) => /*#__PURE__*/React.createElement("div", {
     key: w,
     style: {
       color: i === 0 ? "#ff8a80" : i === 6 ? "#8ecdff" : "#c9d4de"
