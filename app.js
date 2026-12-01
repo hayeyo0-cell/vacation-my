@@ -2005,7 +2005,7 @@ function App() {
         border: "none",
         color: "#888",
         marginTop: "20px"
-        },
+      },
       onClick: () => {
         setPinError("");
         setStep("chooseBranch");
@@ -3179,9 +3179,25 @@ function MainScreen({
   useEffect(() => {
     waitForFirestore().then(() => window.FillAPI && window.FillAPI.getConfig()).then(cfg => {
       if (cfg) setFillConfig(cfg);
+      setFillConfigLoaded(true);
     }).catch(err => console.error("충당 현황 설정 불러오기 실패:", err));
   }, []);
-  const canSeeFill = !!window.FillAPI && (isSuperAdmin || !!fillConfig.published);
+  // 문양은 테스트 기간이라 운용 + 관리자에게 보여요 (교번앱 반영도 이 사람들만 - 아래 previewNames)
+  const canSeeFill = !!window.FillAPI && (isSuperAdmin || isAdmin || isMidManagerUser(currentUser, managers) || !!fillConfig.published);
+  // 교번앱 반영·알림 대상(운용 + 관리자) 명단을 충당 설정 문서에 맞춰둬요 - 교번앱이 이 명단을 읽어요
+  const [fillConfigLoaded, setFillConfigLoaded] = useState(false);
+  useEffect(() => {
+    if (!fillConfigLoaded || !window.FillAPI || !(isSuperAdmin || isAdmin || isMidManagerUser(currentUser, managers))) return;
+    const names = [...ADMIN_NAMES.filter(a => a.branch === "문양").map(a => a.name), ...(managers || []).filter(m => m.branch === "문양").map(m => m.name)].filter((n, i, arr) => n && arr.indexOf(n) === i).sort((a, b) => a.localeCompare(b, "ko"));
+    const cur = (fillConfig.previewNames || []).slice().sort((a, b) => a.localeCompare(b, "ko"));
+    if (!(managers || []).length || names.join(",") === cur.join(",")) return;
+    window.FillAPI.setConfig({
+      previewNames: names
+    }).then(() => setFillConfig(prev => ({
+      ...prev,
+      previewNames: names
+    }))).catch(err => console.warn("충당 미리보기 명단 저장 실패:", err));
+  }, [fillConfigLoaded, managers, fillConfig.previewNames]);
   const toggleFillPublished = () => {
     const next = !fillConfig.published;
     if (!confirm(next ? "충당 현황을 모든 운용에게 공개할까요?\n(교번앱도 모든 사람에게 충당 교번이 반영돼요)" : "충당 현황 공개를 끌까요?\n(다시 권재림님만 보이고, 교번앱 반영도 권재림님만 돼요)")) return;
@@ -4012,7 +4028,7 @@ function MainScreen({
       setMonthMap(prev => {
         const next = {
           ...prev
-          };
+        };
         next[selectedDate] = (next[selectedDate] || []).map(v => v.id === record.id ? {
           ...v,
           note: trimmed
@@ -5108,7 +5124,7 @@ function MainScreen({
       padding: "0 12px"
     },
     onClick: () => openPanel(setShowHyuchungdangAdmin)
-  }, headerBtnInner_("🔁", "휴충당 현황")), isMidManager && !ghosting && canSeeFill && /*#__PURE__*/React.createElement("button", {
+  }, headerBtnInner_("🔁", "휴충당 현황")), (isMidManager || isAdmin) && !ghosting && canSeeFill && /*#__PURE__*/React.createElement("button", {
     style: {
       ...HEADER_ICON_BTN_,
       width: "auto",
@@ -6019,7 +6035,7 @@ function MainScreen({
         background: "#1a73e8"
       },
       onClick: openManagerForm
-      }, "+ 대신 기록 (병가·청휴·교육 등)"), !isMidManager && !ghosting && String(codeForDate(selectedDate) || "").startsWith("휴") && (myHyuchungdangRequest ? /*#__PURE__*/React.createElement("div", {
+    }, "+ 대신 기록 (병가·청휴·교육 등)"), !isMidManager && !ghosting && String(codeForDate(selectedDate) || "").startsWith("휴") && (myHyuchungdangRequest ? /*#__PURE__*/React.createElement("div", {
       style: {
         textAlign: "center",
         fontSize: "13px",
@@ -6250,7 +6266,8 @@ function MainScreen({
     holidaySet: holidaySet,
     currentUser: currentUser
   })), /*#__PURE__*/React.createElement(PushPermissionNotice, {
-    currentUser: currentUser
+    currentUser: currentUser,
+    managers: managers
   }), !isMidManager && hyuchungdangResultsToShow.length > 0 && /*#__PURE__*/React.createElement("div", {
     style: {
       ...modal.overlay,
@@ -6540,11 +6557,13 @@ const SUPER_ADMIN_NAMES = ["권재림"];
 // 🔔 휴가앱 알림 허용 안내 - 휴가앱 알림이 꺼져 있으면, 같은 주소인 교번앱의 푸시 등록이 휴가앱을 열 때마다 끊겨요
 const LS_PUSH_NOTICE_LATER = "vac_push_notice_later";
 function PushPermissionNotice({
-  currentUser
+  currentUser,
+  managers
 }) {
   const [hidden, setHidden] = useState(false);
   if (hidden || !currentUser || currentUser.branch !== "문양") return null;
-  if (!(FILL_PUSH_PUBLIC || isSuperAdminUser(currentUser))) return null;
+  // 문양은 테스트 기간이라 운용 + 관리자(교번앱 충당 반영 대상)에게만 안내해요
+  if (!(FILL_PUSH_PUBLIC || isSuperAdminUser(currentUser) || isAdminUser(currentUser) || isMidManagerUser(currentUser, managers))) return null;
   if (typeof window === "undefined" || !("Notification" in window) || Notification.permission === "granted") return null;
   try {
     const later = parseInt(localStorage.getItem(LS_PUSH_NOTICE_LATER) || "0", 10);
@@ -9103,7 +9122,8 @@ function FillStatusPanel({
     }).catch(err => alert("저장 실패: " + (err && err.message ? err.message : err))).finally(() => setSavingDate(null));
   };
   // 🆕 테스트 정리용 - 슈퍼관리자(권재림)만 보여요. 운용 협의 후 실사용 전에 없앨 예정
-  const canClearFill = isSuperAdminUser(currentUser) && !!(window.FillAPI && window.FillAPI.deleteDay);
+  // 문양은 테스트 기간이라 충당 현황을 쓰는 운용·관리자 모두 기록을 지울 수 있어요
+  const canClearFill = !!(window.FillAPI && window.FillAPI.deleteDay);
   const handleClearDay = dateStr => {
     if (!confirm(`${dateStr} 충당 기록을 지울까요?\n(휴가·휴충당 기록은 그대로예요. 충당 지정만 지워져요)`)) return;
     const oldRows = fillDays[dateStr] && fillDays[dateStr].rows || {};
@@ -9852,7 +9872,7 @@ function FillStatusPanel({
           fontWeight: 800,
           color: "#1b3a5c"
         }
-      }, "📋 충당 현황"), navBtn("›", 1)));
+      }, "📋 충당 현황 🧪 테스트 중"), navBtn("›", 1)));
     }
     return /*#__PURE__*/React.createElement("div", {
       style: {
@@ -9921,7 +9941,7 @@ function FillStatusPanel({
     style: cal.headerTop
   }, /*#__PURE__*/React.createElement("div", {
     style: cal.userName
-  }, "📋 충당 현황"), /*#__PURE__*/React.createElement("div", {
+  }, "📋 충당 현황 🧪 테스트 중"), /*#__PURE__*/React.createElement("div", {
     style: cal.headerBtnRow
   }, /*#__PURE__*/React.createElement("button", {
     style: adminStyles.adminBtn,
@@ -10028,7 +10048,6 @@ function HyuchungdangAdminPanel({
   const gridRef = useRef(null);
   const [slideX, setSlideX] = useState(0);
   const [slideTransition, setSlideTransition] = useState(false);
-
   // 날짜 상세 팝업 스와이프용 (휴가 상세창과 동일한 방식)
   const dayTouchStartX = useRef(null);
   const dayGridRef = useRef(null);
