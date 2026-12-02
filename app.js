@@ -1248,7 +1248,7 @@ function App() {
       waitForFirestore().then(() => Promise.all([VacFacade.deleteOlderThan(cutoff), window.HyuchungdangAPI.deleteOlderThan(cutoff), ...extra()])).then(() => localStorage.setItem(CLEANUP_KEY, String(currentYear))).catch(err => console.error("오래된 기록 정리 실패:", err));
     }
   }, []);
-  const branchEmployees = employees.filter(e => e.branch === branch && !localAuth.some(a => a.id === e.id));
+  const branchEmployees = employees.filter(e => e.branch === branch && !localAuth.some(a => a.id === e.id) && (!e.adminGuest || canSeeGhostLogin_()));
 
   // 운용(중간관리자) 명단 - 교번 없음
   const branchManagerEntries = managers.filter(m => m.branch === branch).map(m => ({
@@ -3166,8 +3166,9 @@ function MainScreen({
     const branch = currentUser && currentUser.branch;
     if (!branch || !window.ApprovalAPI || !window.ApprovalAPI.listResetRequests) return;
     waitForFirestore().then(() => Promise.all([window.ApprovalAPI.listResetRequests(), window.ApprovalAPI.listPending()])).then(([resetList, pendingList]) => {
-      const reset = (resetList || []).filter(p => p.branch === branch && p.resetRequest).length;
-      const pending = (pendingList || []).filter(p => p.branch === branch && !p.resetRequest).length;
+      const notGhost = p => window.__vacSuperAdmin || !isGhostName_(p.name);
+      const reset = (resetList || []).filter(p => p.branch === branch && p.resetRequest && notGhost(p)).length;
+      const pending = (pendingList || []).filter(p => p.branch === branch && !p.resetRequest && notGhost(p)).length;
       setAdminAlert({
         reset,
         pending
@@ -3743,13 +3744,13 @@ function MainScreen({
             vacationType: r.vacationType || "",
             dia: r.dia == null ? "" : String(r.dia),
             status: r.status || "",
-            confirmedBy: r.confirmedBy || "",
+            confirmedBy: ghostShow_(r.confirmedBy || ""),
             priority: r.priority == null ? "" : r.priority,
             // 신청일(YYYY-MM-DD) - "가져오기"에서 신청일을 읽던 것과 반대로, 나중에 이 백업을
             // 다시 불러올(복구) 기능을 만들 때 그대로 재사용할 수 있도록 남겨둬요.
             reqDate: r.createdAt ? formatEntryDateOnly(r.createdAt) : "",
             note: r.note || "",
-            recordedBy: r.recordedBy || ""
+            recordedBy: ghostShow_(r.recordedBy || "")
           })).sort((a, b) => {
             if (a.date !== b.date) return a.date.localeCompare(b.date);
             const pa = a.priority === "" ? Infinity : a.priority;
@@ -4702,7 +4703,7 @@ function MainScreen({
           name: target.name,
           branch,
           employeeId: target.id,
-          recordedBy: currentUser.name
+          recordedBy: actorName_(currentUser)
         };
         const nightRecord = {
           ...common,
@@ -4777,7 +4778,7 @@ function MainScreen({
         // ★ 대상자 미정이면 미지정
         dia: finalDia,
         date: selectedDate,
-        recordedBy: currentUser.name,
+        recordedBy: actorName_(currentUser),
         ...(priority != null ? {
           priority
         } : {}),
@@ -4804,7 +4805,7 @@ function MainScreen({
         vacationType: companionType,
         dia: nightDiaToOffDutyDia(finalDia),
         date: nextDateStr,
-        recordedBy: currentUser.name
+        recordedBy: actorName_(currentUser)
       };
       return VacFacade.getByDate(nextDateStr, currentUser.branch).then(nextRecs => {
         const nextActive = (nextRecs || []).filter(v => v.branch === currentUser.branch && v.status !== "취소됨");
@@ -4932,7 +4933,7 @@ function MainScreen({
         status: "취소됨",
         priority: maxP + 1,
         yieldedTo: to.name,
-        yieldedBy: currentUser.name,
+        yieldedBy: actorName_(currentUser),
         note: `${from.note ? from.note + " · " : ""}${to.name}님에게 양보`
       }).then(() => VacFacade.add(branch, from.date, {
         name: to.name,
@@ -4941,7 +4942,7 @@ function MainScreen({
         vacationType: yieldType,
         dia: toDia,
         date: from.date,
-        recordedBy: currentUser.name,
+        recordedBy: actorName_(currentUser),
         ...(from.priority != null && from.priority !== "" ? {
           priority: from.priority
         } : {}),
@@ -4989,7 +4990,7 @@ function MainScreen({
         vacationType: record.vacationType,
         dia: assignDia.trim(),
         date: record.date,
-        recordedBy: currentUser.name,
+        recordedBy: actorName_(currentUser),
         ...(record.note ? {
           note: record.note
         } : {})
@@ -5259,7 +5260,7 @@ function MainScreen({
         style: {
           color: "#1caa5c"
         }
-      }, "✅", v.confirmedBy) : /*#__PURE__*/React.createElement("span", {
+      }, "✅", ghostShow_(v.confirmedBy)) : /*#__PURE__*/React.createElement("span", {
         style: {
           color: "#ccc"
         }
@@ -6128,7 +6129,7 @@ function MainScreen({
           cursor: isMidManager ? "pointer" : "default"
         },
         onClick: () => isMidManager && setEditingConfirmId(v.id)
-      }, "✅", v.confirmedBy, isMidManager && " ✏️") : isMidManager ? /*#__PURE__*/React.createElement("select", {
+      }, "✅", ghostShow_(v.confirmedBy), isMidManager && " ✏️") : isMidManager ? /*#__PURE__*/React.createElement("select", {
         value: "",
         onChange: e => {
           if (e.target.value) handleConfirmStamp(v, e.target.value);
@@ -7033,6 +7034,30 @@ function isAdminUser(user) {
 // 전부 자동으로 사라져요.
 const SUPER_ADMIN_CROSS_BRANCH = true;
 const SUPER_ADMIN_NAMES = ["권재림"];
+// 👻 고스트 - 슈퍼관리자는 문양에서 개발 확인만 해요. 다른 사람 화면에는 이름 대신 "관리자"로 보이고, 로그인 이름 목록에도 안 나와요.
+const GHOST_LABEL_ = "관리자";
+function isGhostName_(name) {
+  return SUPER_ADMIN_NAMES.includes(String(name || "").trim());
+}
+// 화면에 보여줄 이름 - 슈퍼관리자 본인 화면에서만 진짜 이름, 다른 사람에겐 "관리자"
+function ghostShow_(name) {
+  return isGhostName_(name) && !window.__vacSuperAdmin ? GHOST_LABEL_ : name;
+}
+// 기록에 남길 이름 - 슈퍼관리자가 한 일은 처음부터 "관리자"로 저장해요
+function actorName_(user) {
+  return user && isGhostName_(user.name) ? GHOST_LABEL_ : user && user.name || "";
+}
+// 로그인 이름 목록에 슈퍼관리자를 보여줄지 - 이 기기에서 경산(또는 문양)에 슈퍼관리자로 로그인한 적이 있거나, 주소 끝에 ?ghost=1 을 붙여 연 경우만
+function canSeeGhostLogin_() {
+  try {
+    if (/[?&]ghost=1/.test(location.search)) localStorage.setItem("vac_ghost_ok", "1");
+    if (localStorage.getItem("vac_ghost_ok") === "1") return true;
+    const list = [...JSON.parse(localStorage.getItem("vacation_auth") || "[]"), ...JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]")];
+    return list.some(a => a && isGhostName_(a.name));
+  } catch (_) {
+    return false;
+  }
+}
 // 🚆 임시·특수 교번 - 선택칸 목록에는 "🚆 임시·특수…" 한 줄만 두고, 고르면 임시1~4 + 직접 입력(예: 시운전)이 펼쳐져요
 const SPECIAL_TEMP_CODES = ["임시1", "임시2", "임시3", "임시4"];
 const SPECIAL_PICK_ = "__special__";
@@ -8220,7 +8245,7 @@ function MyVacationsPanel({
       onClick: () => setEditingId(null)
     }, "취소"))) : /*#__PURE__*/React.createElement("div", {
       style: modal.typeRow
-    }, TYPE_ICON[v.vacationType] || "📌", " ", v.vacationType, v.confirmedBy ? ` · ✅${v.confirmedBy} 확인` : " · 확인 대기중"), !cancelled && v.confirmedBy && /*#__PURE__*/React.createElement("div", {
+    }, TYPE_ICON[v.vacationType] || "📌", " ", v.vacationType, v.confirmedBy ? ` · ✅${ghostShow_(v.confirmedBy)} 확인` : " · 확인 대기중"), !cancelled && v.confirmedBy && /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: "12px",
         color: "#1a1a1a",
@@ -9531,7 +9556,7 @@ function sendChangePush_(branch, dateStr, oldList, newList, allowNames) {
 // 관심 등록한 모두에게 동시에 폰 알림을 보내요 (먼저 신청한 사람이 가져가요). 휴가앱을 열 때도 팝업으로 알려줘요.
 // (경산만) 짝수달 1일(신청 오픈 날)은 취소가 몰려서 폰 알림은 보내지 않아요. 문양은 항상 보내요.
 // 관심 목록: 서버 system/vacancy_watch_{소속}_{YYYY-MM} (알림 보낼 때만 읽음) + 이 폰 localStorage (화면 표시·팝업용)
-const LS_VAC_WATCH = "vac_watch_dates_v1";
+const LS_VAC_WATCH = "vac_watch_dates_v1" + (window.APP_STORAGE_SUFFIX || ""); // 경산·문양이 같은 주소라 관심 날짜가 섞이지 않게 분리 (경산은 그대로)
 function getMyWatches_(user) {
   try {
     const all = JSON.parse(localStorage.getItem(LS_VAC_WATCH) || "{}");
@@ -9921,8 +9946,8 @@ function FillStatusPanel({
   const captureRef = useRef(null);
   // 충당 확인자 - 휴가 확인처럼 로그인한 본인이 먼저 나와요
   const [confirmerByDate, setConfirmerByDate] = useState({});
-  const confirmerNames = [currentUser.name, ...(managers || []).filter(m => m.branch === branch).map(m => m.name).sort((a, b) => a.localeCompare(b, "ko"))].filter((n, i, arr) => n && arr.indexOf(n) === i);
-  const confirmerOf = d => confirmerByDate[d] || currentUser.name;
+  const confirmerNames = [actorName_(currentUser), ...(managers || []).filter(m => m.branch === branch).map(m => m.name).sort((a, b) => a.localeCompare(b, "ko"))].filter((n, i, arr) => n && arr.indexOf(n) === i);
+  const confirmerOf = d => confirmerByDate[d] || actorName_(currentUser);
   const fmtStamp_ = iso => {
     if (!iso) return "";
     const t = new Date(iso);
@@ -10245,7 +10270,7 @@ function FillStatusPanel({
       savedAt: new Date().toISOString(),
       savedBy: confirmerOf(dateStr),
       // 실제로 저장 버튼을 누른 사람 (확인자를 다른 운용원으로 골랐을 때도 남겨둬요)
-      savedByUser: currentUser.name
+      savedByUser: actorName_(currentUser)
     };
     setSavingDate(dateStr);
     const oldRows = fillDays[dateStr] && fillDays[dateStr].rows || {};
@@ -10881,7 +10906,7 @@ function FillStatusPanel({
         fontWeight: 800,
         color: "#085041"
       }
-    }, "✅ 충당 확인 · ", fillDays[dateStr].savedBy), /*#__PURE__*/React.createElement("span", {
+    }, "✅ 충당 확인 · ", ghostShow_(fillDays[dateStr].savedBy)), /*#__PURE__*/React.createElement("span", {
       style: {
         fontSize: "12px",
         color: "#0F6E56"
@@ -11276,7 +11301,7 @@ function FillStatusPanel({
         fontWeight: 800,
         textAlign: "center"
       }
-    }, "충당 확인: ", savedInfo.savedBy, savedInfo.savedAt ? ` (${fmtStamp_(savedInfo.savedAt)})` : "")));
+    }, "충당 확인: ", ghostShow_(savedInfo.savedBy), savedInfo.savedAt ? ` (${fmtStamp_(savedInfo.savedAt)})` : "")));
     return ReactDOM.createPortal(node, document.body);
   };
   const navBtn = (label, delta) => /*#__PURE__*/React.createElement("button", {
@@ -12068,7 +12093,7 @@ function HyuchungdangAdminPanel({
         cursor: "pointer"
       },
       onClick: () => setEditingConfirmId(r.id)
-    }, "✅", r.confirmedBy, " ✏️") : /*#__PURE__*/React.createElement("select", {
+    }, "✅", ghostShow_(r.confirmedBy), " ✏️") : /*#__PURE__*/React.createElement("select", {
       value: "",
       onChange: e => {
         if (e.target.value) handleConfirmSelect(r, e.target.value);
@@ -12205,8 +12230,9 @@ function AdminPanel({
   const load = () => {
     setLoading(true);
     waitForFirestore().then(() => Promise.all([window.ApprovalAPI.listPending(), window.ApprovalAPI.listApproved()])).then(([pendingList, approvedList]) => {
-      const pl = (pendingList || []).filter(p => p.branch === viewBranch);
-      const al = (approvedList || []).filter(p => p.branch === viewBranch);
+      const notGhost = p => window.__vacSuperAdmin || !isGhostName_(p.name);
+      const pl = (pendingList || []).filter(p => p.branch === viewBranch && notGhost(p));
+      const al = (approvedList || []).filter(p => p.branch === viewBranch && notGhost(p));
       const rl = [...al, ...pl].filter(p => p.resetRequest);
       setPending(pl);
       setApproved(al);
@@ -12504,7 +12530,7 @@ function RosterChangePanel({
         groupId,
         branch: viewBranch,
         date,
-        createdBy: currentUser && currentUser.name || "",
+        createdBy: actorName_(currentUser),
         createdAt: Date.now()
       };
       const next = [...(latest || []), {
@@ -12950,11 +12976,11 @@ function DataResetPanel({
         vacationType: r.vacationType || "",
         dia: r.dia == null ? "" : String(r.dia),
         status: r.status || "",
-        confirmedBy: r.confirmedBy || "",
+        confirmedBy: ghostShow_(r.confirmedBy || ""),
         priority: r.priority == null ? "" : r.priority,
         reqDate: r.createdAt ? formatEntryDateOnly(r.createdAt) : "",
         note: r.note || "",
-        recordedBy: r.recordedBy || ""
+        recordedBy: ghostShow_(r.recordedBy || "")
       })).sort((a, b) => {
         if (a.date !== b.date) return a.date.localeCompare(b.date);
         const pa = a.priority === "" ? Infinity : a.priority;
