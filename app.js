@@ -3536,7 +3536,7 @@ function MainScreen({
       });
       setMyWatches_(me, [...myWatchDates, dateStr]);
       setMyWatchDates(getMyWatches_(me));
-      alert(`🔔 ${dateStr} 관심 등록했어요.\n${pushMsg}\n\n· 관심 등록한 모두에게 동시에 알려요 (먼저 신청한 분이 가져가요)\n· 짝수달 1일은 폰 알림 없이 팝업으로만 알려드려요`);
+      alert(`🔔 ${dateStr} 관심 등록했어요.\n${pushMsg}\n\n· 관심 등록한 모두에게 동시에 알려요 (먼저 신청한 분이 가져가요)`);
     } catch (e) {
       alert("관심 등록 실패: " + (e && e.message ? e.message : e));
     } finally {
@@ -7428,7 +7428,7 @@ const GUIDE_ITEMS = [{
   a: ["로그인 화면의 **PIN을 잊으셨나요? 관리자에게 재설정 요청**을 눌러주세요. 관리자에게 따로 연락하지 않아도 앱으로 알림이 가요.", "관리자가 확인한 뒤 앱을 다시 열고 같은 버튼(또는 **관리자가 확인했는지 보기**)을 누르면 **새 PIN**을 정할 수 있어요.", "• **쓰던 폰**에서 요청했으면 새 PIN을 정하면 **바로 사용**할 수 있어요.", "• **새 폰**에서 요청했으면 새 PIN을 정한 뒤 **관리자 승인을 한 번 더** 받아요.", "휴가 기록은 지워지지 않고 그대로 남아 있어요."]
 }, {
   q: "보장인원이 다 찬 날짜에 자리가 나면 알 수 있나요?",
-  a: ["네. 다 찬 날짜를 누르면 **🔔 자리 나면 알려주기** 버튼이 있어요.", "누가 그날 휴가를 취소해서 자리가 생기면 **폰 알림**이 오고, 휴가앱을 열 때도 **팝업**으로 알려줘요.", "관심 등록한 사람 **모두에게 동시에** 알려요. **먼저 신청한 분**이 자리를 가져가요.", "처음 누를 때 알림 허용 창이 뜨면 **허용**을 눌러주세요. (폰 설정 → 애플리케이션 → 휴가앱 → 알림)", "**짝수달 1일**은 폰 알림 없이 팝업으로만 알려줘요.", "관심 등록한 날짜는 **🗓️ 내 휴가현황 → 🔔 관심 날짜**에서 보고, 신청하거나 **해제**할 수 있어요. 그 날짜에 신청하면 자동으로 지워져요."]
+  a: ["네. 다 찬 날짜를 누르면 **🔔 자리 나면 알려주기** 버튼이 있어요.", "누가 그날 휴가를 취소해서 자리가 생기면 **폰 알림**이 오고, 휴가앱을 열 때도 **팝업**으로 알려줘요.", "관심 등록한 사람 **모두에게 동시에** 알려요. **먼저 신청한 분**이 자리를 가져가요.", "처음 누를 때 알림 허용 창이 뜨면 **허용**을 눌러주세요. (폰 설정 → 애플리케이션 → 휴가앱 → 알림)", "관심 등록한 날짜는 **🗓️ 내 휴가현황 → 🔔 관심 날짜**에서 보고, 신청하거나 **해제**할 수 있어요. 그 날짜에 신청하면 자동으로 지워져요."]
 }, {
   q: "내 휴가를 다른 사람에게 양보할 수 있나요?",
   a: ["네. 보장인원이 다 찬 날 내 휴가를 다른 분께 넘기고 싶으면 **운용에 말씀해 주세요.** 운용이 앱에서 양보 처리해요.", "받는 분은 **내 순번을 그대로** 이어받아요. 내 기록은 \"○○님에게 양보\"로 취소 처리돼요.", "야간·비번처럼 이틀이 이어진 휴가는 **두 날짜 모두** 양보해 달라고 말씀해 주세요."]
@@ -9529,7 +9529,7 @@ function sendChangePush_(branch, dateStr, oldList, newList, allowNames) {
 // 🔔 관심 날짜 빈자리 알림 ─────────────────────────────────────────
 // 보장인원이 다 찬 날짜에 "자리 나면 알려주기"를 해두면, 누군가 취소해서 자리가 생길 때
 // 관심 등록한 모두에게 동시에 폰 알림을 보내요 (먼저 신청한 사람이 가져가요). 휴가앱을 열 때도 팝업으로 알려줘요.
-// 짝수달 1일(신청 오픈 날)은 취소가 몰려서 폰 알림은 보내지 않아요 (팝업은 그대로).
+// (경산만) 짝수달 1일(신청 오픈 날)은 취소가 몰려서 폰 알림은 보내지 않아요. 문양은 항상 보내요.
 // 관심 목록: 서버 system/vacancy_watch_{소속}_{YYYY-MM} (알림 보낼 때만 읽음) + 이 폰 localStorage (화면 표시·팝업용)
 const LS_VAC_WATCH = "vac_watch_dates_v1";
 function getMyWatches_(user) {
@@ -9636,7 +9636,7 @@ function notifyVacancy_(branch, dateStr) {
   try {
     const team = FILL_PUSH_TEAM[branch];
     if (!team || !FILL_PUSH_URL || !dateStr || dateStr < todayStr() || !window.WatchAPI) return;
-    if (isEvenMonthDay1Today_() && !window.__vacSuperAdmin) return; // 짝수달 1일은 폰 알림 안 보내요 (슈퍼관리자가 시험할 때만 예외)
+    if (GS_ONLY && isEvenMonthDay1Today_() && !window.__vacSuperAdmin) return; // 경산만: 짝수달 1일은 폰 알림 안 보내요 (문양은 짝수달 1일 신청이 없어서 항상 보내요)
     const prev = addDaysStr_(dateStr, -1);
     Promise.all([window.WatchAPI.getMonth(branch, dateStr.slice(0, 7)), VacFacade.getByRange(prev, dateStr, branch)]).then(([watches, recs]) => {
       const watchers = Object.values(watches[dateStr] || {}).map(w => w && w.name).filter(Boolean);
