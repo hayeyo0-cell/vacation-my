@@ -20,6 +20,8 @@ const GAS_URL = "https://script.google.com/macros/s/AKfycbw8NMVjH3J_Mt7SBymWOg44
 
 // (참고) 경산 휴가 데이터 - 교번앱이 이미 안정적으로 쓰고 있는 검증된 API (날짜가 완성된 형태로 옴)
 const VACATION_API_URL = "https://script.google.com/macros/s/AKfycbxx07MyxgIYUHweQQYF_7ioGqekeVql3wdlTDt2fmYGEXKS0L4CRFzV50vZRdLVg0C5/exec";
+// 📤 문양 전용 백업 스프레드시트 주소 (Apps Script 웹앱 주소). 비워두면 백업이 꺼져 있어요.
+const MY_BACKUP_API_URL = "https://script.google.com/macros/s/AKfycbwkckDJDCg7Llz9z6Jw90hqe0dCM3BFc5bADwOnUoOCBSH8GSiaZ_VJT2vSUT00jJbvbw/exec";
 
 // 가져오기 테스트에서 이 날짜 이전 기록은 제외 (필요하면 이 값만 바꾸면 돼요)
 const IMPORT_FROM_DATE = "2026-07-01";
@@ -45,6 +47,9 @@ const GS_ONLY = false;
 // 문양 앱은 index.html의 window.APP_TEST_MODE 한 줄로 켜고 꺼요 (실사용 전환 시 거기만 false로).
 // 저장소 구분용 APP_STORAGE_SUFFIX("_test")는 테스트 모드와 상관없이 그대로 둬요 - 바꾸면 기존 로그인이 풀려요.
 const TEST_MODE = window.APP_TEST_MODE === true;
+// 백업 보낼 곳 - 경산은 기존 스프레드시트, 문양은 문양 전용 스프레드시트
+const BACKUP_URL_ = GS_ONLY ? VACATION_API_URL : MY_BACKUP_API_URL;
+const BACKUP_ON_ = !!BACKUP_URL_;
 // 🔔 교번앱 충당 푸시 실사용 여부 - true로 바꾸면 모든 문양 직원에게 "휴가앱 알림도 허용해 주세요" 안내가 떠요
 const FILL_PUSH_PUBLIC = false;
 
@@ -3725,7 +3730,7 @@ function MainScreen({
   // ⚠️ 앱을 켜자마자 바로 실행하지 않고, 초기 화면(교번 등)이 다 자리잡은 뒤(15초 후)로 늦춰서
   // 실행해요 - 교번 데이터는 이제 별도 캐시로 즉시 뜨긴 하지만, 혹시 모를 자원 경합을 피하려고요.
   useEffect(() => {
-    if (!isAdmin && !isMidManager || !GS_ONLY) return;
+    if (!isAdmin && !isMidManager || !BACKUP_ON_) return;
     const timer = setTimeout(() => {
       waitForFirestore().then(() => window.SystemAPI.getBackupMeta()).then(meta => {
         var _meta$lastBackupAt2;
@@ -3758,7 +3763,7 @@ function MainScreen({
             if (pa !== pb) return pa - pb;
             return a.name.localeCompare(b.name, "ko");
           });
-          return fetchWithTimeout(VACATION_API_URL, {
+          return fetchWithTimeout(BACKUP_URL_, {
             method: "POST",
             headers: {
               "Content-Type": "text/plain;charset=utf-8"
@@ -6356,7 +6361,7 @@ function MainScreen({
       marginBottom: "12px"
     },
     onClick: toggleFillPublished
-  }, "📋 충당 현황 전체 공개: ", fillConfig.published ? "켜짐" : "꺼짐 (나만 보기)"), GS_ONLY && /*#__PURE__*/React.createElement("div", {
+  }, "📋 충당 현황 전체 공개: ", fillConfig.published ? "켜짐" : "꺼짐 (나만 보기)"), BACKUP_ON_ && /*#__PURE__*/React.createElement("div", {
     style: {
       background: "#f8f9fb",
       borderRadius: "10px",
@@ -9025,7 +9030,7 @@ function LotteryAdminPanel({
         } else {
           totalLosers += 1;
         }
-      }
+        }
       await window.LotteryAPI.updateEvent(event.id, {
         status: "추첨완료"
       });
@@ -12964,10 +12969,10 @@ function DataResetPanel({
   // ⚠️ 휴가앱(경산 실제 프로젝트)에서만 보이는 버튼이에요 - 실제 스프레드시트에 그대로 쓰여서,
   // 문양테스트버전에서 눌러버리면 테스트 데이터가 진짜 백업 기록에 섞여 들어가요.
   const handleBackupNow = () => {
-    if (!confirm("지금 바로 경산 휴가 데이터를 스프레드시트로 백업할까요?")) return;
+    if (!confirm(`지금 바로 ${branch} 휴가 데이터를 스프레드시트로 백업할까요?`)) return;
     setBackingUp(true);
     setBackupResult(null);
-    promiseWithTimeout(Promise.resolve().then(() => VacFacade.getAll("경산")).then(records => {
+    promiseWithTimeout(Promise.resolve().then(() => VacFacade.getAll(branch)).then(records => {
       const payload = (records || []).map(r => ({
         date: r.date || "",
         name: r.name || "",
@@ -12988,7 +12993,7 @@ function DataResetPanel({
         if (pa !== pb) return pa - pb;
         return a.name.localeCompare(b.name, "ko");
       });
-      return fetchWithTimeout(VACATION_API_URL, {
+      return fetchWithTimeout(BACKUP_URL_, {
         method: "POST",
         headers: {
           "Content-Type": "text/plain;charset=utf-8"
@@ -13027,7 +13032,7 @@ function DataResetPanel({
       ...modal.countText,
       marginBottom: "16px"
     }
-  }, "아직 테스트 중인 것만 모아뒀어요. 필요 없어지면 요청 주시면 없애드려요."), GS_ONLY && branch === "경산" && !TEST_MODE && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+  }, "아직 테스트 중인 것만 모아뒀어요. 필요 없어지면 요청 주시면 없애드려요."), BACKUP_ON_ && (GS_ONLY ? branch === "경산" && !TEST_MODE : true) && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
     style: {
       ...styles.button,
       border: "1px dashed #1caa5c",
