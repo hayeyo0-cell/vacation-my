@@ -2808,7 +2808,9 @@ const VacFacade = {
     const p = USE_DAY_DOCS ? window.VacationDayAPI.cancel(branch, dateStr, id) : window.VacationAPI.cancel(id);
     // 🔔 자리가 생겼으면 관심 등록한 사람들에게 알림
     return Promise.resolve(p).then(r => {
-      notifyVacancy_(branch, dateStr);
+      notifyVacancy_(branch, dateStr, {
+        cancelledId: id
+      });
       return r;
     });
   },
@@ -2818,10 +2820,16 @@ const VacFacade = {
   },
   remove(branch, dateStr, id) {
     clearMyPastCache_();
-    const p = USE_DAY_DOCS ? window.VacationDayAPI.remove(branch, dateStr, id) : window.VacationAPI.remove(id);
-    return Promise.resolve(p).then(r => {
-      notifyVacancy_(branch, dateStr);
-      return r;
+    // 지우기 전 그날 명단 (누가 순번이 올라오는지 알려면 지우기 전 모습이 필요해요)
+    const beforeP = !GS_ONLY && window.VacationDayAPI && dateStr >= todayStr() ? window.VacationDayAPI.getByDate(dateStr, branch).catch(() => null) : Promise.resolve(null);
+    return beforeP.then(beforeRecs => {
+      const p = USE_DAY_DOCS ? window.VacationDayAPI.remove(branch, dateStr, id) : window.VacationAPI.remove(id);
+      return Promise.resolve(p).then(r => {
+        notifyVacancy_(branch, dateStr, {
+          beforeRecs
+        });
+        return r;
+      });
     });
   },
   // 소속 전체 (백업용) - 날짜 제한 없음
@@ -2953,6 +2961,36 @@ function gyeongsanCapacity(branch, dateStr, activeRecords, holidaySet, prevDayAc
   });
   if (hasOffDutyToday || hasNightFromYesterday) base += 1;
   return base;
+}
+// ⏳ 문양 초과 대기 - 보장인원이 다 찬 날에도 4명까지 더 신청할 수 있어요.
+// 순서는 신청 순번 그대로라, 앞사람이 취소하면 뒤에서 자동으로 보장인원 안으로 올라와요 (따로 저장하지 않고 볼 때마다 계산).
+const OVERFLOW_EXTRA_ = 4;
+function overflowSplit_(branch, dateStr, dayActive, holidaySet, prevActive) {
+  const act = (dayActive || []).filter(v => v && v.status !== "취소됨");
+  const capRecs = sortRecordsForDisplay(act.filter(v => isCapacityType(v.vacationType)));
+  let capacity = gyeongsanCapacity(branch, dateStr, act, holidaySet, prevActive);
+  let within = capRecs.slice(0, capacity);
+  // 초과 대기 기록이 비번 +1 계산에 끼지 않게, 보장 안 사람들만으로 한 번 더 계산해요
+  if (capRecs.length > capacity) {
+    const cap2 = gyeongsanCapacity(branch, dateStr, [...within, ...act.filter(v => !isCapacityType(v.vacationType))], holidaySet, prevActive);
+    if (cap2 < capacity) {
+      capacity = cap2;
+      within = capRecs.slice(0, capacity);
+    }
+  }
+  const over = capRecs.slice(capacity);
+  const overNo = {};
+  over.forEach((v, i) => {
+    overNo[v.id] = i + 1;
+  });
+  return {
+    capacity,
+    within,
+    over,
+    overIds: new Set(over.map(v => v.id)),
+    overNo,
+    total: capRecs.length
+  };
 }
 function gyeongsanColor(remain) {
   if (remain <= 0) return "#e02020";
@@ -3553,6 +3591,7 @@ function MainScreen({
     }
   };
   const renderWatchButton_ = () => {
+    if (!GS_ONLY) return null; // 문양은 초과 대기가 있어서 관심 등록을 안 써요
     if (!selectedDate || selectedDate < todayStr()) return null;
     const on = myWatchDates.includes(selectedDate);
     return /*#__PURE__*/React.createElement("button", {
@@ -3571,6 +3610,36 @@ function MainScreen({
       disabled: watchBusy,
       onClick: () => toggleWatch_(selectedDate)
     }, watchBusy ? "처리 중..." : on ? "🔔 관심 등록됨 (누르면 해제)" : "🔔 자리 나면 알려주기");
+  };
+  // ⏳ 문양 - 내 초과 대기 신청이 보장인원 안으로 올라왔으면 앱을 열 때 팝업
+  const checkMyOverflow_ = () => {
+    const me = realCurrentUser;
+    const dates = getMyOver_(me).slice(0, 10);
+    if (!dates.length) return;
+    Promise.all(dates.map(d => VacFacade.getByRange(addDaysStr_(d, -1), d, me.branch).then(recs => {
+      const act = x => (recs || []).filter(v => v.date === x && v.branch === me.branch && v.status !== "취소됨");
+      const mine = act(d).find(v => v.employeeId === me.id && isCapacityType(v.vacationType));
+      if (!mine) return {
+        date: d,
+        gone: true
+      };
+      const sp = overflowSplit_(me.branch, d, act(d), window.__vacHolidaySet || holidaySet, act(addDaysStr_(d, -1)));
+      return sp.overIds.has(mine.id) ? {
+        date: d,
+        still: true
+      } : {
+        date: d,
+        movedUp: true,
+        type: mine.vacationType
+      };
+    }).catch(() => ({
+      date: d,
+      still: true
+    })))).then(res => {
+      setMyOver_(me, res.filter(r => r.still).map(r => r.date));
+      const up = res.filter(r => r.movedUp);
+      if (up.length) setVacancyNotice(up);
+    });
   };
   // 휴가앱을 열 때 - 관심 날짜에 자리가 있으면 팝업 (그날 이미 신청했으면 관심 등록은 자동 정리)
   const checkMyWatches_ = () => {
@@ -3609,7 +3678,7 @@ function MainScreen({
     const run = () => {
       if (Date.now() - last < 3 * 60 * 1000) return;
       last = Date.now();
-      waitForFirestore().then(checkMyWatches_).catch(() => {});
+      waitForFirestore().then(GS_ONLY ? checkMyWatches_ : checkMyOverflow_).catch(() => {});
     };
     const t0 = setTimeout(run, 2500); // 공휴일 목록을 먼저 불러온 뒤에 (보장인원 계산에 필요)
     const onVis = () => {
@@ -3725,10 +3794,20 @@ function MainScreen({
         if (v.branch === currentUser.branch && (!mineOnly || v.employeeId === currentUser.id)) inMonth.push(v);
       });
     });
-    if (limit <= monthEnd) return Promise.resolve(inMonth);
+    // ⏳ 초과 대기는 아직 휴가가 아니라 확인 대상이 아니에요 - 그래서 그날 전체 기록으로 순번을 계산해서 빼요
     const nextStart = addDaysStr_(monthEnd, 1);
-    const rest = mineOnly ? VacFacade.getMineByRange(currentUser.id, currentUser.branch, nextStart, limit) : VacFacade.getByRange(nextStart, limit, currentUser.branch);
-    return rest.then(r => [...inMonth, ...(r || [])]);
+    const rest = limit <= monthEnd ? Promise.resolve([]) : VacFacade.getByRange(nextStart, limit, currentUser.branch);
+    return rest.then(r => {
+      const all = [];
+      Object.keys(monthMap).forEach(dt => (monthMap[dt] || []).forEach(v => all.push(v)));
+      (r || []).forEach(v => all.push(v));
+      const act = dt => all.filter(v => v.date === dt && v.branch === currentUser.branch && v.status !== "취소됨");
+      const overSet = new Set();
+      [...new Set([...inMonth, ...(r || [])].map(v => v.date))].forEach(dt => {
+        overflowSplit_(currentUser.branch, dt, act(dt), window.__vacHolidaySet || holidaySet, act(addDaysStr_(dt, -1))).overIds.forEach(id => overSet.add(id));
+      });
+      return [...inMonth, ...(r || []).filter(v => !mineOnly || v.employeeId === currentUser.id)].filter(v => !overSet.has(v.id));
+    });
   };
   const upcomingDone_ = useRef({});
   useEffect(() => {
@@ -4101,15 +4180,30 @@ function MainScreen({
   });
   const gyeongsanInfo = selectedDate ? (() => {
     const prevDayActive = (monthMap[prevDateStr] || []).filter(v => v.branch === currentUser.branch && v.status !== "취소됨");
-    const capacity = gyeongsanCapacity(currentUser.branch, selectedDate, activeRecordsForCapacity, holidaySet, prevDayActive);
+    const sp = overflowSplit_(currentUser.branch, selectedDate, activeRecordsForCapacity, holidaySet, prevDayActive);
+    const capacity = sp.capacity;
     const remain = capacity - capacityCount;
     return {
       capacity,
       remain,
-      capacityCount
+      capacityCount: sp.within.length,
+      overCount: sp.over.length,
+      overIds: sp.overIds,
+      overNo: sp.overNo,
+      firstOverId: sp.over.length ? sp.over[0].id : null,
+      waitFull: remain <= 0 && sp.over.length >= OVERFLOW_EXTRA_
     };
   })() : null;
 
+  // ⏳ 날짜 상세창에서 내 신청이 초과 대기면 폰에 기억해 둬요 (올라오면 앱을 열 때 팝업)
+  useEffect(() => {
+    if (!gyeongsanInfo || !selectedDate || GS_ONLY) return;
+    const mine = activeRecordsForCapacity.find(v => v.employeeId === realCurrentUser.id);
+    const cur = getMyOver_(realCurrentUser);
+    if (mine && gyeongsanInfo.overIds.has(mine.id)) {
+      if (!cur.includes(selectedDate)) setMyOver_(realCurrentUser, [...cur, selectedDate]);
+    }
+  }, [selectedDate, gyeongsanInfo && gyeongsanInfo.overCount, gyeongsanInfo && gyeongsanInfo.capacityCount]);
   // 야간 근무 신청 시 - 다음날이 이미 꽉 차서 비번 자리를 못 받는 경우를 미리 확인
   const isNightFormEntry = selectedDate && isNightShiftCode(formDia, currentUser.branch);
   const nightNextDayBlock = isNightFormEntry && nextDateStr && isCapacityType(formType) ? (() => {
@@ -4122,7 +4216,7 @@ function MainScreen({
       vacationType: formType
     }] // 지금 입력 중인 야간 신청 자체가 다음날 비번 자리를 열어주는 조건 (+ 오늘 야간대기 유고 여부 확인용 오늘 기록)
     );
-    return nextDayCapacityCount >= nextDayCapacity;
+    return nextDayCapacityCount >= nextDayCapacity + OVERFLOW_EXTRA_;
   })() : false;
   // 비번(~) DIA로 신청하면 전날 야간도 같이 자동 신청 (야간 먼저 신청할 때 다음날 비번이 자동으로 들어가는 것과 반대 방향)
   const offDutyNightDia = selectedDate && prevDateStr && NIGHT_COMPANION_TYPE_MAP[formType] ? offDutyDiaToNightDia_(formDia, currentUser.branch) : null;
@@ -4353,7 +4447,7 @@ function MainScreen({
     }).catch(err => {
       console.error(err);
       if (err && err.message === "CAPACITY_FULL") {
-        alert(`앗, 저장하는 순간 보장인원(${err.capacity}명)이 다 찼어요. 다른 날짜를 선택해주세요.`);
+        alert(`앗, 저장하는 순간 보장인원(${err.capacity}명)과 초과 대기 ${OVERFLOW_EXTRA_}명까지 다 찼어요. 다른 날짜를 선택해주세요.`);
         refreshDays([selectedDate, nextDateStr]);
         setShowRegisterForm(false);
         return;
@@ -4424,7 +4518,7 @@ function MainScreen({
         const act = activeOf(list);
         const cnt = act.filter(v => isCapacityType(v.vacationType)).length;
         const cap = gyeongsanCapacity(branch, nightDate, act, holidaySet, nightPrevActive);
-        if (cnt >= cap) throw makeErr("CAPACITY_FULL_NIGHT", cap);
+        if (cnt >= cap + OVERFLOW_EXTRA_) throw makeErr("CAPACITY_FULL_NIGHT", cap);
       };
       // 오늘(비번) 정원 - 방금 넣을 야간이 비번 자리를 열어주는 조건으로 계산
       const nightAsPrev = [...nightActive, {
@@ -4436,7 +4530,7 @@ function MainScreen({
         const act = activeOf(list);
         const cnt = act.filter(v => isCapacityType(v.vacationType)).length;
         const cap = gyeongsanCapacity(branch, selectedDate, act, holidaySet, nightAsPrev);
-        if (cnt >= cap) throw makeErr("CAPACITY_FULL_OFF", cap);
+        if (cnt >= cap + OVERFLOW_EXTRA_) throw makeErr("CAPACITY_FULL_OFF", cap);
       };
       nightGuard(nightRecs); // 미리 확인 (실패하면 아래 catch로)
       offGuard(dayRecs);
@@ -4488,8 +4582,8 @@ function MainScreen({
     }).catch(err => {
       console.error(err);
       const code = err && err.message;
-      if (code === "CAPACITY_FULL_NIGHT") return fail(`전날(${nightDate}) 보장인원(${err.capacity}명)이 다 차서 야간을 같이 신청할 수 없어요. 비번만 따로 신청할 수 없으니 다른 날짜를 선택해주세요.`);
-      if (code === "CAPACITY_FULL_OFF") return fail(`이 날짜 보장인원(${err.capacity}명)이 다 차서 신청할 수 없어요.`);
+      if (code === "CAPACITY_FULL_NIGHT") return fail(`전날(${nightDate}) 보장인원(${err.capacity}명)과 초과 대기까지 다 차서 야간을 같이 신청할 수 없어요. 비번만 따로 신청할 수 없으니 다른 날짜를 선택해주세요.`);
+      if (code === "CAPACITY_FULL_OFF") return fail(`이 날짜 보장인원(${err.capacity}명)과 초과 대기까지 다 차서 신청할 수 없어요.`);
       if (code === "DUPLICATE_ENTRY") return fail("이미 신청하신 기록이 있어요. 화면을 새로고침할게요.");
       alert("등록에 실패했어요: " + (code || err));
     }).finally(() => setSaving(false));
@@ -4512,9 +4606,9 @@ function MainScreen({
       }
       const freshCapacityCount = freshActive.filter(v => isCapacityType(v.vacationType)).length;
       const capacity = gyeongsanCapacity(currentUser.branch, selectedDate, freshActive, holidaySet, prevDayActive);
-      if (freshCapacityCount >= capacity) {
+      if (freshCapacityCount >= capacity + OVERFLOW_EXTRA_) {
         setSaving(false);
-        alert(`앗, 방금 다른 분이 신청해서 이 날짜의 보장인원(${capacity}명)이 다 찼어요. 다른 날짜를 선택해주세요.`);
+        alert(`앗, 방금 다른 분이 신청해서 이 날짜의 보장인원(${capacity}명)과 초과 대기 ${OVERFLOW_EXTRA_}명까지 다 찼어요. 다른 날짜를 선택해주세요.`);
         refreshDays([selectedDate]); // 화면도 최신 상태로 갱신
         setShowRegisterForm(false);
         return;
@@ -4535,9 +4629,9 @@ function MainScreen({
             dia: formDia,
             vacationType: formType
           }]);
-          if (nextDayCapacityCount >= nextDayCapacity) {
+          if (nextDayCapacityCount >= nextDayCapacity + OVERFLOW_EXTRA_) {
             setSaving(false);
-            alert(`앗, 다음날(${nextDateStr})이 이미 다 차서 야간 신청을 저장할 수 없어요. 다른 날짜를 선택해주세요.`);
+            alert(`앗, 다음날(${nextDateStr})이 초과 대기까지 이미 다 차서 야간 신청을 저장할 수 없어요. 다른 날짜를 선택해주세요.`);
             refreshDays([selectedDate, nextDateStr]);
             setShowRegisterForm(false);
             return;
@@ -4566,7 +4660,7 @@ function MainScreen({
         const act = latestEntries.filter(v => v.branch === currentUser.branch && v.status !== "취소됨");
         const cnt = act.filter(v => isCapacityType(v.vacationType)).length;
         const cap = gyeongsanCapacity(currentUser.branch, selectedDate, act, holidaySet, prevDayActive);
-        if (cnt >= cap) {
+        if (cnt >= cap + OVERFLOW_EXTRA_) {
           const e = new Error("CAPACITY_FULL");
           e.capacity = cap;
           throw e;
@@ -4582,6 +4676,10 @@ function MainScreen({
 
   // 중간관리자 확인 도장
   const handleConfirmStamp = (record, managerName) => {
+    if (gyeongsanInfo && record && record.date === selectedDate && gyeongsanInfo.overIds.has(record.id) && !record.confirmedBy) {
+      alert("⏳ 초과 대기 중인 신청은 보장인원 안으로 올라온 뒤에 확인할 수 있어요.");
+      return;
+    }
     VacFacade.confirm(record.branch, record.date, record.id, managerName).then(() => {
       setMonthMap(prev => {
         const next = {
@@ -4701,7 +4799,8 @@ function MainScreen({
         if (isCapacityType(finalVacationType)) {
           const cnt = active.filter(v => isCapacityType(v.vacationType)).length;
           const cap = gyeongsanCapacity(currentUser.branch, selectedDate, active, holidaySet, prevActive);
-          if (cnt >= cap && !confirm(`이 날짜는 보장인원(${cap}명)이 다 찼어요. (지금 ${cnt}명)\n그래도 기록할까요?`)) return;
+          if (cnt >= cap + OVERFLOW_EXTRA_ && !confirm(`이 날짜는 보장인원(${cap}명)과 초과 대기 ${OVERFLOW_EXTRA_}명까지 다 찼어요. (지금 ${cnt}명)\n그래도 기록할까요?`)) return;
+          if (cnt >= cap && cnt < cap + OVERFLOW_EXTRA_ && !confirm(`이 날짜는 보장인원(${cap}명)이 다 차서 ⏳ 초과 대기 ${cnt - cap + 1}번으로 기록돼요.\n기록할까요?`)) return;
         }
         handleSubmitManagerRecord(true);
       }).catch(err => {
@@ -5140,7 +5239,8 @@ function MainScreen({
     colPrevDate.setDate(colPrevDate.getDate() - 1);
     const colPrevKey = `${colPrevDate.getFullYear()}-${pad2(colPrevDate.getMonth() + 1)}-${pad2(colPrevDate.getDate())}`;
     const colPrevActive = (monthMap[colPrevKey] || []).filter(v => v.branch === currentUser.branch && v.status !== "취소됨");
-    const capacity = gyeongsanCapacity(currentUser.branch, dateStr, activeRecs, holidaySet, colPrevActive);
+    const spCol = overflowSplit_(currentUser.branch, dateStr, activeRecs, holidaySet, colPrevActive);
+    const capacity = spCol.capacity;
     return /*#__PURE__*/React.createElement("div", {
       style: {
         flex: "3 3 0",
@@ -5178,7 +5278,7 @@ function MainScreen({
         fontSize: "12px",
         color: "#666"
       }
-    }, "휴가자 ", activeRecs.length, "명 · 보장대상 ", capacityActive.length, "/", capacity, "명")), branchRecords.length === 0 ? /*#__PURE__*/React.createElement("div", {
+    }, "휴가자 ", activeRecs.length - spCol.over.length, "명 · 보장대상 ", spCol.within.length, "/", capacity, "명", spCol.over.length ? ` · ⏳대기 ${spCol.over.length}` : "")), branchRecords.length === 0 ? /*#__PURE__*/React.createElement("div", {
       style: {
         textAlign: "center",
         color: "#aaa",
@@ -5247,7 +5347,8 @@ function MainScreen({
       }, cap ? "🟢 보장인원 포함" : "⚪ 보장인원 미포함")), /*#__PURE__*/React.createElement("tr", {
         style: {
           borderBottom: "1px solid #eee",
-          opacity: cancelled ? 0.45 : 1,
+          background: !cancelled && spCol.overIds.has(v.id) ? "#F4F2FB" : undefined,
+          opacity: cancelled ? 0.45 : spCol.overIds.has(v.id) ? 0.72 : 1,
           textDecoration: cancelled ? "line-through" : "none"
         }
       }, /*#__PURE__*/React.createElement("td", {
@@ -5266,7 +5367,7 @@ function MainScreen({
           color: v.unassigned ? "#e08a20" : undefined,
           fontWeight: v.unassigned ? 700 : undefined
         }
-      }, v.unassigned ? "🔔" : TYPE_ICON[v.vacationType] || "📌", " ", v.name)), /*#__PURE__*/React.createElement("td", {
+      }, !cancelled && spCol.overIds.has(v.id) ? `⏳대기${spCol.overNo[v.id]} ` : "", v.unassigned ? "🔔" : TYPE_ICON[v.vacationType] || "📌", " ", v.name)), /*#__PURE__*/React.createElement("td", {
         style: {
           ...tbl.td,
           textAlign: "left",
@@ -5498,11 +5599,20 @@ function MainScreen({
     const prevKeyDate = new Date(viewYear, viewMonth, d - 1);
     const prevKey = `${prevKeyDate.getFullYear()}-${pad2(prevKeyDate.getMonth() + 1)}-${pad2(prevKeyDate.getDate())}`;
     const prevDayActive = (monthMap[prevKey] || []).filter(v => v.branch === currentUser.branch && v.status !== "취소됨");
-    const capacity = gyeongsanCapacity(currentUser.branch, key, activeRecords, holidaySet, prevDayActive);
+    const spCell = overflowSplit_(currentUser.branch, key, activeRecords, holidaySet, prevDayActive);
+    const capacity = spCell.capacity;
+    const overN = spCell.over.length;
     const remain = capacity - capacityCount;
-    const badge = /*#__PURE__*/React.createElement("div", {
+    const badge = /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
       style: cal.dayBadge(gyeongsanColor(remain))
-    }, activeRecords.length);
+    }, activeRecords.length - overN), overN > 0 && /*#__PURE__*/React.createElement("div", {
+      style: {
+        fontSize: "10px",
+        fontWeight: 800,
+        color: "#7a6fb0",
+        lineHeight: 1.1
+      }
+    }, "⏳+", overN));
     const rawCodeForCell = codeForDate(key);
     const sLabelForCell = getSLabelOnly(currentUser.branch, key, rawCodeForCell, holidaySet);
     return /*#__PURE__*/React.createElement("div", {
@@ -5850,7 +5960,7 @@ function MainScreen({
         alignItems: "center",
         gap: "8px"
       }
-    }, "휴가자 ", activeCount, "명", gyeongsanInfo && ` · 보장대상 ${gyeongsanInfo.capacityCount}/${gyeongsanInfo.capacity}명 (여유 ${gyeongsanInfo.remain}명)`, isMidManager && /*#__PURE__*/React.createElement("button", {
+    }, "휴가자 ", activeCount - (gyeongsanInfo && gyeongsanInfo.overCount || 0), "명", gyeongsanInfo && ` · 보장대상 ${gyeongsanInfo.capacityCount}/${gyeongsanInfo.capacity}명 (여유 ${Math.max(0, gyeongsanInfo.remain)}명)${gyeongsanInfo.overCount ? ` · ⏳ 초과 대기 ${gyeongsanInfo.overCount}/${OVERFLOW_EXTRA_}` : ""}`, isMidManager && /*#__PURE__*/React.createElement("button", {
       type: "button",
       style: {
         color: "#1a73e8",
@@ -5906,7 +6016,7 @@ function MainScreen({
         gap: "8px",
         flexWrap: "wrap"
       }
-    }, "휴가자 ", activeCount, "명", gyeongsanInfo && ` · 보장대상 ${gyeongsanInfo.capacityCount}/${gyeongsanInfo.capacity}명 (여유 ${gyeongsanInfo.remain}명)`, isMidManager && /*#__PURE__*/React.createElement("button", {
+    }, "휴가자 ", activeCount - (gyeongsanInfo && gyeongsanInfo.overCount || 0), "명", gyeongsanInfo && ` · 보장대상 ${gyeongsanInfo.capacityCount}/${gyeongsanInfo.capacity}명 (여유 ${Math.max(0, gyeongsanInfo.remain)}명)${gyeongsanInfo.overCount ? ` · ⏳ 초과 대기 ${gyeongsanInfo.overCount}/${OVERFLOW_EXTRA_}` : ""}`, isMidManager && /*#__PURE__*/React.createElement("button", {
       type: "button",
       style: {
         color: "#1a73e8",
@@ -5983,6 +6093,8 @@ function MainScreen({
       const cap = isCapacityType(v.vacationType);
       const prevCap = idx > 0 ? isCapacityType(sortedDayRecords[idx - 1].vacationType) : null;
       const showGroupHeader = idx === 0 || cap !== prevCap;
+      const isOver = !cancelled && !!gyeongsanInfo && gyeongsanInfo.overIds.has(v.id);
+      const overNo = isOver ? gyeongsanInfo.overNo[v.id] : 0;
       const canEditPriority = GS_ONLY && !cancelled && v.employeeId === currentUser.id && isCapacityType(v.vacationType) && v.createdAt && formatEntryDateOnly(v.createdAt) === koreaTodayStr() && isEvenMonthFirstDay();
       return /*#__PURE__*/React.createElement(React.Fragment, {
         key: v.id
@@ -5996,10 +6108,20 @@ function MainScreen({
           background: cap ? "#eaf1ff" : "#f2f2f2",
           borderBottom: "1px solid #ddd"
         }
-      }, cap ? "🟢 보장인원 포함" : "⚪ 보장인원 미포함")), /*#__PURE__*/React.createElement("tr", {
+      }, cap ? "🟢 보장인원 포함" : "⚪ 보장인원 미포함")), isOver && gyeongsanInfo.firstOverId === v.id && /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", {
+        colSpan: 6,
+        style: {
+          padding: "8px 4px 4px",
+          fontSize: "13px",
+          fontWeight: 800,
+          color: "#7a6fb0",
+          borderTop: "2px solid #c9c2ee"
+        }
+      }, "⏳ 초과 대기 (앞사람이 취소하면 자동으로 올라가요)")), /*#__PURE__*/React.createElement("tr", {
         style: {
           borderBottom: "1px solid #eee",
-          opacity: cancelled ? 0.45 : 1,
+          background: isOver ? "#F4F2FB" : undefined,
+          opacity: cancelled ? 0.45 : isOver ? 0.72 : 1,
           textDecoration: cancelled ? "line-through" : "none"
         }
       }, /*#__PURE__*/React.createElement("td", {
@@ -6044,7 +6166,17 @@ function MainScreen({
           fontSize: "13px",
           color: v.unassigned ? "#e08a20" : undefined
         }
-      }, v.unassigned ? "🔔" : TYPE_ICON[v.vacationType] || "📌", " ", v.name), v.unassigned && isMidManager && (assigningRecordId === v.id ? /*#__PURE__*/React.createElement("div", {
+      }, isOver && /*#__PURE__*/React.createElement("span", {
+        style: {
+          fontSize: "10px",
+          fontWeight: 800,
+          color: "#fff",
+          background: "#9a90cf",
+          borderRadius: "6px",
+          padding: "1px 5px",
+          marginRight: "4px"
+        }
+      }, "대기", overNo), v.unassigned ? "🔔" : TYPE_ICON[v.vacationType] || "📌", " ", v.name), v.unassigned && isMidManager && (assigningRecordId === v.id ? /*#__PURE__*/React.createElement("div", {
         style: {
           marginTop: "4px",
           padding: "8px",
@@ -6130,7 +6262,13 @@ function MainScreen({
           ...tbl.td,
           textAlign: "left"
         }
-      }, cancelled ? "-" : v.confirmedBy ? isMidManager && editingConfirmId === v.id ? /*#__PURE__*/React.createElement("select", {
+      }, cancelled ? "-" : isOver && !v.confirmedBy ? /*#__PURE__*/React.createElement("span", {
+        style: {
+          fontSize: "11px",
+          color: "#7a6fb0",
+          fontWeight: 700
+        }
+      }, "⏳ 대기", overNo) : v.confirmedBy ? isMidManager && editingConfirmId === v.id ? /*#__PURE__*/React.createElement("select", {
         value: v.confirmedBy,
         onChange: e => {
           if (e.target.value === "__UNCONFIRM__") {
@@ -6271,14 +6409,29 @@ function MainScreen({
         fontSize: "13px",
         padding: "10px 0"
       }
-    }, "이미 이 날짜에 신청하셨어요") : gyeongsanInfo && gyeongsanInfo.remain <= 0 ? /*#__PURE__*/React.createElement("div", {
+    }, "이미 이 날짜에 신청하셨어요") : gyeongsanInfo && gyeongsanInfo.waitFull ? /*#__PURE__*/React.createElement("div", {
       style: {
         textAlign: "center",
         color: "#e02020",
         fontSize: "13px",
         padding: "10px 0"
       }
-    }, "이 날짜는 보장인원이 다 찼어요 (여유 0명)", /*#__PURE__*/React.createElement("div", null, renderWatchButton_())) : /*#__PURE__*/React.createElement("button", {
+    }, `이 날짜는 보장인원과 초과 대기 ${OVERFLOW_EXTRA_}명까지 모두 찼어요`) : gyeongsanInfo && gyeongsanInfo.remain <= 0 ? /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("button", {
+      style: {
+        ...modal.addBtn,
+        background: "#7a6fb0",
+        borderColor: "#7a6fb0",
+        color: "#fff"
+      },
+      onClick: () => setShowRegisterForm(true)
+    }, `+ 대기로 신청 (대기 ${(gyeongsanInfo.overCount || 0) + 1}번)`), /*#__PURE__*/React.createElement("div", {
+      style: {
+        textAlign: "center",
+        fontSize: "12px",
+        color: "#7a6fb0",
+        marginTop: "4px"
+      }
+    }, "보장인원이 다 찼어요 · 앞사람이 취소하면 자동으로 올라가고 알림이 가요")) : /*#__PURE__*/React.createElement("button", {
       style: modal.addBtn,
       onClick: () => setShowRegisterForm(true)
     }, "+ 휴가 신청")), isMidManager && /*#__PURE__*/React.createElement("button", {
@@ -6733,13 +6886,13 @@ function MainScreen({
       fontWeight: 800,
       color: "#1b3a5c"
     }
-  }, "🔔 관심 날짜에 자리가 있어요"), /*#__PURE__*/React.createElement("div", {
+  }, vacancyNotice.some(r => r.movedUp) ? "✅ 휴가 순번이 올라왔어요" : "🔔 관심 날짜에 자리가 있어요"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: "13px",
       color: "#666",
       margin: "6px 0 12px"
     }
-  }, "먼저 신청하는 분이 가져가요."), vacancyNotice.map(r => {
+  }, vacancyNotice.some(r => r.movedUp) ? "초과 대기에서 보장인원 안으로 올라왔어요. 운용 확인을 기다려 주세요." : "먼저 신청하는 분이 가져가요."), vacancyNotice.map(r => {
     const d = new Date(r.date + "T00:00:00");
     return /*#__PURE__*/React.createElement("div", {
       key: r.date,
@@ -6758,7 +6911,7 @@ function MainScreen({
         fontWeight: 800,
         flex: 1
       }
-    }, d.getMonth() + 1, "/", d.getDate(), " (", WEEKDAYS[d.getDay()], ") · 여유 ", r.remain, "명"), /*#__PURE__*/React.createElement("button", {
+    }, d.getMonth() + 1, "/", d.getDate(), " (", WEEKDAYS[d.getDay()], ")", r.movedUp ? ` · ${r.type || "휴가"}` : ` · 여유 ${r.remain}명`), /*#__PURE__*/React.createElement("button", {
       style: {
         ...styles.primaryButton,
         margin: 0,
@@ -6767,7 +6920,7 @@ function MainScreen({
         fontSize: "14px"
       },
       onClick: () => goToWatchDate_(r.date)
-    }, "신청하러 가기"));
+    }, r.movedUp ? "그 날짜 보기" : "신청하러 가기"));
   }), /*#__PURE__*/React.createElement("button", {
     style: {
       ...styles.button,
@@ -7481,8 +7634,8 @@ const GUIDE_ITEMS = [{
   q: "PIN을 잊었어요.",
   a: ["로그인 화면의 **PIN을 잊으셨나요? 관리자에게 재설정 요청**을 눌러주세요. 관리자에게 따로 연락하지 않아도 앱으로 알림이 가요.", "관리자가 확인한 뒤 앱을 다시 열고 같은 버튼(또는 **관리자가 확인했는지 보기**)을 누르면 **새 PIN**을 정할 수 있어요.", "• **쓰던 폰**에서 요청했으면 새 PIN을 정하면 **바로 사용**할 수 있어요.", "• **새 폰**에서 요청했으면 새 PIN을 정한 뒤 **관리자 승인을 한 번 더** 받아요.", "휴가 기록은 지워지지 않고 그대로 남아 있어요."]
 }, {
-  q: "보장인원이 다 찬 날짜에 자리가 나면 알 수 있나요?",
-  a: ["네. 다 찬 날짜를 누르면 **🔔 자리 나면 알려주기** 버튼이 있어요.", "누가 그날 휴가를 취소해서 자리가 생기면 **폰 알림**이 오고, 휴가앱을 열 때도 **팝업**으로 알려줘요.", "관심 등록한 사람 **모두에게 동시에** 알려요. **먼저 신청한 분**이 자리를 가져가요.", "처음 누를 때 알림 허용 창이 뜨면 **허용**을 눌러주세요. (폰 설정 → 애플리케이션 → 휴가앱 → 알림)", "관심 등록한 날짜는 **🗓️ 내 휴가현황 → 🔔 관심 날짜**에서 보고, 신청하거나 **해제**할 수 있어요. 그 날짜에 신청하면 자동으로 지워져요."]
+  q: "보장인원이 다 찬 날도 신청할 수 있나요?",
+  a: ["네. 보장인원이 다 찬 날도 **초과 대기로 4명까지** 더 신청할 수 있어요. 날짜를 누르면 **+ 대기로 신청 (대기 N번)** 버튼이 나와요.", "초과 대기는 연보라색으로 흐리게 보이고, 신청한 순서대로 **대기1, 대기2…** 번호가 붙어요.", "앞사람이 취소하면 **자동으로 순번이 올라가요.** 보장인원 안으로 들어오면 **폰 알림**이 오고, 휴가앱을 열 때 **팝업**으로도 알려줘요.", "초과 대기는 아직 휴가가 확정된 게 아니에요. 보장인원 안으로 올라온 뒤에 운용이 확인해요.", "야간을 신청하면 다음 날 비번도 같이 들어가는데, 다음 날이 다 찼으면 비번도 초과 대기로 들어가요."]
 }, {
   q: "내 휴가를 다른 사람에게 양보할 수 있나요?",
   a: ["네. 보장인원이 다 찬 날 내 휴가를 다른 분께 넘기고 싶으면 **운용에 말씀해 주세요.** 운용이 앱에서 양보 처리해요.", "받는 분은 **내 순번을 그대로** 이어받아요. 내 기록은 \"○○님에게 양보\"로 취소 처리돼요.", "야간·비번처럼 이틀이 이어진 휴가는 **두 날짜 모두** 양보해 달라고 말씀해 주세요."]
@@ -7701,6 +7854,7 @@ function MyVacationsPanel({
   const [showHyu, setShowHyu] = useState(false);
   const [showWatch, setShowWatch] = useState(false);
   const [watchInfo, setWatchInfo] = useState([]); // [{date, remain}]
+  const [myOverNo, setMyOverNo] = useState({}); // ⏳ 내 신청 중 초과 대기인 것 {기록id: 대기번호}
   useEffect(() => {
     const dates = getMyWatches_(currentUser).slice(0, 10);
     if (!dates.length) return;
@@ -7770,6 +7924,23 @@ function MyVacationsPanel({
     // 지난 기록(1/1~어제)은 하루 한 번만 읽고 저장, 오늘 이후는 매번 새로 - 방금 신청한 건 항상 바로 보여요
     const yesterday = addDaysStr_(today, -1);
     const pastKey = `${MY_PAST_CACHE_PREFIX}${currentUser.branch}_${currentUser.id}${window.APP_STORAGE_SUFFIX || ""}`;
+    // 오늘 이후 내 신청 - 그날 전체 명단으로 ⏳ 초과 대기 순번도 같이 계산해요 (읽는 양은 예전과 같아요)
+    const loadFutureMine = () => VacFacade.getByRange(yesterday, toDate, currentUser.branch).then(all => {
+      const hs = window.__vacHolidaySet || new Set();
+      const act = d => (all || []).filter(v => v.date === d && v.branch === currentUser.branch && v.status !== "취소됨");
+      const prevIds = previousIdsOf_(currentUser.name, currentUser.branch, currentUser.id);
+      const mine = (all || []).filter(v => v.date >= today && (v.employeeId === currentUser.id && (!v.name || v.name === currentUser.name) || prevIds.includes(v.employeeId) && v.name === currentUser.name));
+      const overMap = {};
+      [...new Set(mine.filter(v => v.status !== "취소됨" && isCapacityType(v.vacationType)).map(v => v.date))].forEach(d => {
+        const sp = overflowSplit_(currentUser.branch, d, act(d), hs, act(addDaysStr_(d, -1)));
+        mine.forEach(v => {
+          if (v.date === d && sp.overIds.has(v.id)) overMap[v.id] = sp.overNo[v.id];
+        });
+      });
+      setMyOverNo(overMap);
+      setMyOver_(currentUser, mine.filter(v => overMap[v.id]).map(v => v.date));
+      return mine;
+    });
     const loadPast = () => {
       if (yesterday < fromDate) return Promise.resolve([]);
       try {
@@ -7794,7 +7965,7 @@ function MyVacationsPanel({
         return slim;
       });
     };
-    waitForFirestore().then(() => Promise.all([Promise.all([loadPast(), VacFacade.getMineByRange(currentUser.id, currentUser.branch, today, toDate, currentUser.name)]).then(([a, b]) => [...a, ...b]), true ? window.HyuchungdangAPI.listMineFrom(currentUser.id, dayBeforeThisYear) : Promise.resolve([])])).then(([records, hyuchungdangRecords]) => {
+    waitForFirestore().then(() => Promise.all([Promise.all([loadPast(), loadFutureMine()]).then(([a, b]) => [...a, ...b]), true ? window.HyuchungdangAPI.listMineFrom(currentUser.id, dayBeforeThisYear) : Promise.resolve([])])).then(([records, hyuchungdangRecords]) => {
       const upcoming = records.filter(v => v.date >= today && isCapacityType(v.vacationType)).sort((a, b) => a.date.localeCompare(b.date));
       setList(upcoming);
 
@@ -7895,7 +8066,7 @@ function MyVacationsPanel({
           const others = activeOthers(dayRecs, record.id);
           const cnt = others.filter(v => isCapacityType(v.vacationType)).length;
           const cap = gyeongsanCapacity(branch, record.date, [...others, edited], hs, activeOthers(prevRecs));
-          if (cnt >= cap) throw new Error(`${record.date}은 보장인원(${cap}명)이 다 차서 ${editType}(으)로 바꿀 수 없어요.`);
+          if (cnt >= cap + OVERFLOW_EXTRA_) throw new Error(`${record.date}은 보장인원(${cap}명)과 초과 대기까지 다 차서 ${editType}(으)로 바꿀 수 없어요.`);
         }));
       }
       // 야간 짝 비번도 미포함 → 포함 종류로 바뀌면(예: 청휴비 → 연차비) 다음날 정원도 확인해요
@@ -7911,7 +8082,7 @@ function MyVacationsPanel({
             vacationType: newCompanionType,
             dia: nightDiaToOffDutyDia(trimmedDia)
           }], hs, prevWithEdited);
-          if (cnt >= cap) throw new Error(`다음날(${pairRecord.date}) 비번 자리가 다 차서(보장인원 ${cap}명) ${editType}(으)로 바꿀 수 없어요.`);
+          if (cnt >= cap + OVERFLOW_EXTRA_) throw new Error(`다음날(${pairRecord.date}) 비번 자리가 초과 대기까지 다 차서(보장인원 ${cap}명) ${editType}(으)로 바꿀 수 없어요.`);
         }));
       }
       return Promise.all(checks).then(() => pairRecord);
@@ -8194,7 +8365,17 @@ function MyVacationsPanel({
         display: "flex",
         alignItems: "center"
       }
-    }, /*#__PURE__*/React.createElement("div", {
+    }, !cancelled && myOverNo[v.id] && /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: "11px",
+        fontWeight: 800,
+        color: "#fff",
+        background: "#9a90cf",
+        borderRadius: "6px",
+        padding: "2px 6px",
+        marginRight: "6px"
+      }
+    }, "⏳ 대기", myOverNo[v.id]), /*#__PURE__*/React.createElement("div", {
       style: modal.dia
     }, v.dia), !cancelled && !v.confirmedBy && !v.recordedBy && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
       style: {
@@ -9580,6 +9761,24 @@ function sendChangePush_(branch, dateStr, oldList, newList, allowNames) {
     }).catch(() => {});
   } catch (_) {}
 }
+// ⏳ 내 초과 대기 날짜 (폰에 저장) - 앱을 열 때 보장 안으로 올라왔는지 확인해서 팝업으로 알려요
+const LS_MY_OVER = "vac_my_over_v1" + (window.APP_STORAGE_SUFFIX || "");
+function getMyOver_(me) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LS_MY_OVER) || "{}");
+    const today = todayStr();
+    return (all[me && me.id] || []).filter(d => d >= today);
+  } catch (_) {
+    return [];
+  }
+}
+function setMyOver_(me, dates) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LS_MY_OVER) || "{}");
+    all[me.id] = [...new Set(dates)].sort().slice(0, 20);
+    localStorage.setItem(LS_MY_OVER, JSON.stringify(all));
+  } catch (_) {}
+}
 // 🔔 관심 날짜 빈자리 알림 ─────────────────────────────────────────
 // 보장인원이 다 찬 날짜에 "자리 나면 알려주기"를 해두면, 누군가 취소해서 자리가 생길 때
 // 관심 등록한 모두에게 동시에 폰 알림을 보내요 (먼저 신청한 사람이 가져가요). 휴가앱을 열 때도 팝업으로 알려줘요.
@@ -9686,7 +9885,57 @@ function isEvenMonthDay1Today_() {
   const t = koreaTodayStr();
   return parseInt(t.slice(8, 10), 10) === 1 && parseInt(t.slice(5, 7), 10) % 2 === 0;
 }
-function notifyVacancy_(branch, dateStr) {
+// ⏳ 문양 - 취소·삭제로 초과 대기에서 보장인원 안으로 올라온 사람에게 폰 알림
+function notifyMovedUp_(branch, dateStr, opts) {
+  try {
+    const team = FILL_PUSH_TEAM[branch];
+    if (!team || !FILL_PUSH_URL || !dateStr || dateStr < todayStr()) return;
+    const prev = addDaysStr_(dateStr, -1);
+    const hs = window.__vacHolidaySet || new Set();
+    VacFacade.getByRange(prev, dateStr, branch).then(recs => {
+      const act = (list, d) => (list || []).filter(v => v.date === d && v.branch === branch && v.status !== "취소됨");
+      const after = act(recs, dateStr);
+      let before = null;
+      if (opts && opts.cancelledId) {
+        const c = (recs || []).find(v => v.id === opts.cancelledId && v.date === dateStr);
+        if (c) before = [...after, {
+          ...c,
+          status: "신청"
+        }];
+      } else if (opts && opts.beforeRecs) before = act(opts.beforeRecs, dateStr);
+      if (!before) return;
+      const prevAct = act(recs, prev);
+      const spB = overflowSplit_(branch, dateStr, before, hs, prevAct);
+      const spA = overflowSplit_(branch, dateStr, after, hs, prevAct);
+      const moved = spA.within.filter(v => spB.overIds.has(v.id) && v.name && !v.unassigned);
+      if (!moved.length) return;
+      const d = new Date(dateStr + "T00:00:00");
+      const when = `${d.getMonth() + 1}/${d.getDate()} (${WEEKDAYS[d.getDay()]})`;
+      const items = moved.map(v => ({
+        name: v.name,
+        team,
+        title: "✅ 휴가 순번이 올라왔어요",
+        body: `${when} ${v.vacationType} - 초과 대기에서 보장인원 안으로 올라왔어요 · 운용 확인을 기다려 주세요`,
+        link: String(location.href || "").split(/[?#]/)[0]
+      }));
+      fetch(FILL_PUSH_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: {
+          "Content-Type": "text/plain;charset=utf-8"
+        },
+        body: JSON.stringify({
+          secret: FILL_PUSH_SECRET,
+          items
+        })
+      }).catch(() => {});
+    }).catch(err => console.warn("순번 올라옴 알림 확인 실패:", err));
+  } catch (err) {
+    console.warn("순번 올라옴 알림 준비 실패:", err);
+  }
+}
+function notifyVacancy_(branch, dateStr, opts) {
+  if (!GS_ONLY) return notifyMovedUp_(branch, dateStr, opts); // 문양은 관심 날짜 대신 초과 대기 순번 알림
   try {
     const team = FILL_PUSH_TEAM[branch];
     if (!team || !FILL_PUSH_URL || !dateStr || dateStr < todayStr() || !window.WatchAPI) return;
@@ -10070,7 +10319,9 @@ function FillStatusPanel({
   // 하루치 충당표 계산 (useDraft=true면 지금 고르는 중인 값까지 반영)
   const buildDay = (dateStr, useDraft, noPrev) => {
     const draft = useDraft && drafts[dateStr] || {};
-    const recs = sortRecordsForDisplay(vacs.filter(r => r.date === dateStr));
+    // ⏳ 초과 대기는 아직 휴가자가 아니라 충당 대상에서 빼요 (보장 안으로 올라오면 그때부터 들어가요)
+    const overIdsF = overflowSplit_(branch, dateStr, vacs.filter(r => r.date === dateStr), holidaySet, vacs.filter(r => r.date === addDaysStr_(dateStr, -1))).overIds;
+    const recs = sortRecordsForDisplay(vacs.filter(r => r.date === dateStr && !overIdsF.has(r.id)));
     const sCodes = S_CODE_MAP[branch] && S_CODE_MAP[branch][getDayType(dateStr, holidaySet)] || [];
     // 🔄 그날 교번변경 (운용이 입력) - 충당보다 먼저 적용해요. 저장 전 고치는 중이면 그 값으로.
     const changes = draft.__changes !== undefined ? draft.__changes : fillDays[dateStr] && Array.isArray(fillDays[dateStr].changes) ? fillDays[dateStr].changes : [];
