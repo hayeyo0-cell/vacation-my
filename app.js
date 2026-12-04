@@ -789,6 +789,7 @@ async function hashPin(id, pin) {
 /* ------------------------------------------------------------------ */
 /* 공통 스타일                                                          */
 /* ------------------------------------------------------------------ */
+const LOGIN_BG_ = "url(\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2240%22 fill=%22%23FFB347%22 opacity=%22.24%22/%3E%3C/svg%3E\") right 8% top 6% / 34% auto no-repeat, url(\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 260%22%3E%3Cg opacity=%22.24%22%3E%3Cpath d=%22M0 160 Q50 148 100 160 T200 160 T300 160 T400 160 V260 H0Z%22 fill=%22%233FA9E0%22/%3E%3Cpath d=%22M0 185 Q50 175 100 185 T200 185 T300 185 T400 185%22 stroke=%22%23B3E5FC%22 stroke-width=%223%22 fill=%22none%22/%3E%3Cellipse cx=%2295%22 cy=%22163%22 rx=%2270%22 ry=%2214%22 fill=%22%23FFE0B2%22/%3E%3C/g%3E%3Cg opacity=%22.25%22 transform=%22translate%2880 40%29 rotate%28-6%29%22%3E%3Crect x=%2212%22 y=%2220%22 width=%229%22 height=%22104%22 rx=%224%22 fill=%22%238D6E63%22/%3E%3Cg fill=%22%232E7D32%22%3E%3Cpath d=%22M16 22 Q-10 8 -32 30 Q-8 18 16 26Z%22/%3E%3Cpath d=%22M16 22 Q42 2 64 22 Q40 14 16 26Z%22/%3E%3Cpath d=%22M16 22 Q8 -8 30 -20 Q18 0 20 22Z%22/%3E%3Cpath d=%22M16 22 Q-4 -2 -24 6 Q-2 6 14 24Z%22/%3E%3Cpath d=%22M16 22 Q38 -4 56 4 Q36 6 18 24Z%22/%3E%3C/g%3E%3C/g%3E%3Cg opacity=%22.22%22%3E%3Cpath d=%22M250 60 q9-9 18 0 q9-9 18 0%22 stroke=%22%23FF8A65%22 stroke-width=%223%22 fill=%22none%22 stroke-linecap=%22round%22/%3E%3C/g%3E%3C/svg%3E\") center bottom / 100% auto no-repeat, linear-gradient(180deg, #FFE9D6 0%, #F7F4EE 50%, #E8F6FC 100%)";
 const styles = {
   screen: {
     minHeight: "100vh",
@@ -796,7 +797,10 @@ const styles = {
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
-    padding: "24px"
+    padding: "24px",
+    boxSizing: "border-box",
+    // 🏖️ 첫 화면(이름 선택·PIN·승인 대기) 연한 휴가 배경 - 앱 코드 안에 그린 그림이라 파일·읽기 사용량 없음
+    background: LOGIN_BG_
   },
   title: {
     fontSize: "22px",
