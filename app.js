@@ -4195,6 +4195,10 @@ function MainScreen({
     };
   })() : null;
 
+  // ⏳ 초과 대기 목록 접기/펴기 - 처음엔 접혀 있고, 내 신청이 대기 중인 날은 펼쳐서 보여줘요
+  const [overOpenDate, setOverOpenDate] = useState(null);
+  const myOverHere_ = !!(gyeongsanInfo && selectedDate && activeRecordsForCapacity.some(v => v.employeeId === realCurrentUser.id && gyeongsanInfo.overIds.has(v.id)));
+  const overCollapsed_ = !(overOpenDate === selectedDate || myOverHere_ && overOpenDate !== "closed:" + selectedDate);
   // ⏳ 날짜 상세창에서 내 신청이 초과 대기면 폰에 기억해 둬요 (올라오면 앱을 열 때 팝업)
   useEffect(() => {
     if (!gyeongsanInfo || !selectedDate || GS_ONLY) return;
@@ -6108,17 +6112,30 @@ function MainScreen({
           background: cap ? "#eaf1ff" : "#f2f2f2",
           borderBottom: "1px solid #ddd"
         }
-      }, cap ? "🟢 보장인원 포함" : "⚪ 보장인원 미포함")), isOver && gyeongsanInfo.firstOverId === v.id && /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", {
+      }, cap ? "🟢 보장인원 포함" : "⚪ 보장인원 미포함")), isOver && gyeongsanInfo.firstOverId === v.id && /*#__PURE__*/React.createElement("tr", {
+        onClick: () => setOverOpenDate(overCollapsed_ ? selectedDate : "closed:" + selectedDate),
+        style: {
+          cursor: "pointer"
+        }
+      }, /*#__PURE__*/React.createElement("td", {
         colSpan: 6,
         style: {
-          padding: "8px 4px 4px",
+          padding: "8px 4px",
           fontSize: "13px",
           fontWeight: 800,
           color: "#7a6fb0",
+          background: "#F4F2FB",
           borderTop: "2px solid #c9c2ee"
         }
-      }, "⏳ 초과 대기 (앞사람이 취소하면 자동으로 올라가요)")), /*#__PURE__*/React.createElement("tr", {
+      }, overCollapsed_ ? "▶ " : "▼ ", "⏳ 초과 대기 ", gyeongsanInfo.overCount, "명", /*#__PURE__*/React.createElement("span", {
         style: {
+          fontWeight: 400,
+          fontSize: "12px",
+          color: "#9a90cf"
+        }
+      }, overCollapsed_ ? " · 누르면 펼쳐요" : " · 앞사람이 취소하면 자동으로 올라가요"))), /*#__PURE__*/React.createElement("tr", {
+        style: {
+          display: isOver && overCollapsed_ ? "none" : undefined,
           borderBottom: "1px solid #eee",
           background: isOver ? "#F4F2FB" : undefined,
           opacity: cancelled ? 0.45 : isOver ? 0.72 : 1,
@@ -6349,6 +6366,7 @@ function MainScreen({
         onClick: () => handleAdminDelete(v)
       }, "🗑"))), (v.note || v.vacationType && v.vacationType.startsWith("기타:") || editingNoteId === v.id || !cap && isMidManager && !cancelled) && /*#__PURE__*/React.createElement("tr", {
         style: {
+          display: isOver && overCollapsed_ ? "none" : undefined,
           borderBottom: "1px solid #eee"
         }
       }, /*#__PURE__*/React.createElement("td", null), /*#__PURE__*/React.createElement("td", {
