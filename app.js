@@ -1791,7 +1791,7 @@ function App() {
       }
     }, /*#__PURE__*/React.createElement("option", {
       value: ""
-    }, "이름 선택"), [...nameOptions].sort((a, b) => a.name.localeCompare(b.name, "ko")).map(emp => /*#__PURE__*/React.createElement("option", {
+      }, "이름 선택"), [...nameOptions].sort((a, b) => a.name.localeCompare(b.name, "ko")).map(emp => /*#__PURE__*/React.createElement("option", {
       key: emp.id,
       value: emp.id
     }, emp.name))), selectedNameEntry && selectedIsManager && /*#__PURE__*/React.createElement("div", {
@@ -3584,7 +3584,7 @@ function MainScreen({
       await window.WatchAPI.add(me.branch, dateStr, {
         id: me.id,
         name: me.name
-      });
+        });
       setMyWatches_(me, [...myWatchDates, dateStr]);
       setMyWatchDates(getMyWatches_(me));
       alert(`🔔 ${dateStr} 관심 등록했어요.\n${pushMsg}\n\n· 관심 등록한 모두에게 동시에 알려요 (먼저 신청한 분이 가져가요)`);
@@ -5377,7 +5377,7 @@ function MainScreen({
           textAlign: "left",
           padding: "6px 3px"
         }
-      }, /*#__PURE__*/React.createElement("span", {
+        }, /*#__PURE__*/React.createElement("span", {
         style: {
           color: v.unassigned ? "#e08a20" : undefined,
           fontWeight: v.unassigned ? 700 : undefined
@@ -11564,6 +11564,9 @@ function FillStatusPanel({
       style: {
         ...styles.primaryButton,
         marginTop: "10px",
+        display: "block",
+        marginLeft: "auto",
+        marginRight: "auto",
         opacity: saving ? 0.6 : 1
       },
       disabled: saving,
@@ -11572,6 +11575,9 @@ function FillStatusPanel({
       style: {
         ...styles.button,
         marginTop: "8px",
+        display: "block",
+        marginLeft: "auto",
+        marginRight: "auto",
         opacity: sharingDate ? 0.6 : 1
       },
       disabled: !!sharingDate,
@@ -11579,13 +11585,19 @@ function FillStatusPanel({
     }, sharingDate === dateStr ? "이미지 만드는 중..." : "📤 충당 내역 보내기 (카톡·문자)"), /*#__PURE__*/React.createElement("button", {
       style: {
         ...styles.button,
-        marginTop: "8px"
+        marginTop: "8px",
+        display: "block",
+        marginLeft: "auto",
+        marginRight: "auto"
       },
       onClick: () => printFillDoc_(dateStr)
     }, "🖨️ 문서 출력 (A4 · PDF 저장)"), canClearFill && fillDays[dateStr] && /*#__PURE__*/React.createElement("button", {
       style: {
         ...styles.button,
         marginTop: "8px",
+        display: "block",
+        marginLeft: "auto",
+        marginRight: "auto",
         color: "#c62828",
         borderColor: "#f3c4c4"
       },
