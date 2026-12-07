@@ -1815,7 +1815,7 @@ function App() {
         ...styles.button,
         border: "none",
         color: "#888"
-      },
+        },
       onClick: () => setStep(addManagerOnly ? "chooseBranch" : "chooseRole")
     }, addManagerOnly ? "← 소속 다시 선택" : "← 구분 다시 선택"));
   }
@@ -5443,13 +5443,13 @@ function MainScreen({
       }, "✅", ghostShow_(v.confirmedBy)) : /*#__PURE__*/React.createElement("span", {
         style: {
           color: "#ccc"
-          }
+        }
       }, "대기중"))));
     }))));
   };
   return /*#__PURE__*/React.createElement("div", {
     style: cal.wrap
-  }, /*#__PURE__*/React.createElement("div", {
+    }, /*#__PURE__*/React.createElement("div", {
     style: cal.header
   }, /*#__PURE__*/React.createElement("div", {
     style: cal.headerTop
@@ -7258,7 +7258,7 @@ function MainScreen({
       padding: "12px",
       marginBottom: "14px",
       textAlign: "left"
-      }
+    }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: "14px",
@@ -7266,7 +7266,7 @@ function MainScreen({
       color: "#1b3a5c",
       marginBottom: "6px"
     }
-  }, "📢 ", evenMonthOpenInfo.next1Year, "년 ", evenMonthOpenInfo.next1Month, "·", evenMonthOpenInfo.next2Month, "월 휴가 장부 오픈 안내"), /*#__PURE__*/React.createElement("div", {
+    }, "📢 ", evenMonthOpenInfo.next1Year, "년 ", evenMonthOpenInfo.next1Month, "·", evenMonthOpenInfo.next2Month, "월 휴가 장부 오픈 안내"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: "13px",
       color: "#333",
@@ -9073,7 +9073,7 @@ function implicitLotteryPairs_(event, entries) {
     });
     used.add(en.id);
     used.add(partner.id);
-    });
+  });
   return pairs;
 }
 /* ------------------------------------------------------------------ */
@@ -10888,7 +10888,7 @@ function FillStatusPanel({
       if (list.some(o => o.name === name)) {
         alert(`${name}은(는) 이미 들어가 있어요.`);
         return;
-        }
+      }
       setOpsDraft_(dateStr, [...list, {
         name,
         type,
@@ -11807,17 +11807,20 @@ function FillStatusPanel({
     const changes = (day.changes || []).filter(c => c && c.a);
     const ops = (day.opsLeaves || []).filter(o => o && o.name);
     const memoText = String(day.memo || "").trim();
-    const memoLines = Math.max(2, Math.min(5, memoText.split("\n").reduce((a, l) => a + Math.max(1, Math.ceil(l.length / 60)), 0)));
-    const opsLines = Math.max(1, Math.ceil(ops.length / 2));
+    const memoLines = Math.max(3, Math.min(6, memoText.split("\n").reduce((a, l) => a + Math.max(1, Math.ceil(l.length / 60)), 0)));
+    const opsLines = Math.max(2, Math.ceil(ops.length / 2)); // 내근유고 기본 2줄
     // A4 한 장에 들어가게 줄 수에 맞춰 줄 높이·글자 크기를 줄여요
     const sCount = Math.max(4, sRows.length);
+    // A4 한 장을 아래 여백 없이 채우도록 - 실제 줄 수로 줄 높이를 계산해요 (표가 들어갈 높이 약 245mm)
+    const AVAIL_MM = 245;
     let yugoLines = Math.max(yugo.length, 3);
-    const fixedLines = 2 + 1 + memoLines + (opsLines + 1) + standby.length + sCount + (hyuRows.length ? hyuRows.length + 1 : 0) + (changes.length ? changes.length + 1 : 0) + 6;
-    const maxLines = 40;
-    yugoLines = Math.max(yugoLines, Math.min(10, maxLines - fixedLines));
-    const total = fixedLines + yugoLines;
-    const rowMm = Math.max(4.2, Math.min(7, 235 / total));
-    const fontPx = rowMm >= 6 ? 12 : rowMm >= 5 ? 10.5 : 9;
+    const otherRows = 2 + (opsLines + 1) + (Math.max(1, standby.length) + 1) + sCount + (hyuRows.length ? hyuRows.length + 1 : 0) + (changes.length ? changes.length + 1 : 0) + memoLines;
+    yugoLines = Math.max(yugoLines, Math.min(10, Math.floor(AVAIL_MM / 7.5) - otherRows)); // 유고내역 빈 줄은 최대 10줄까지 깔아요
+    const total = otherRows + yugoLines;
+    // 줄이 아주 많은 날(문양처럼 인원이 많을 때)은 줄 높이를 3.4mm까지 줄이고, 그래도 넘치면 문서 전체를 살짝 축소해서 항상 한 장에 맞춰요
+    let rowMm = Math.min(9, AVAIL_MM / total);
+    if (rowMm < 3.4) rowMm = 3.4;
+    const fontPx = rowMm >= 7 ? 13 : rowMm >= 6 ? 12 : rowMm >= 5 ? 10.5 : rowMm >= 4 ? 9 : 8;
     const d = new Date(dateStr + "T00:00:00");
     const dt = getDayType(dateStr, window.__vacHolidaySet || holidaySet);
     const wd = WEEKDAYS[d.getDay()] + "요일" + (dt === "휴일" && d.getDay() !== 0 ? " (공휴일)" : "");
@@ -11900,6 +11903,21 @@ ${hyuHtml}${chHtml}
       window.removeEventListener("afterprint", cleanup);
     };
     window.addEventListener("afterprint", cleanup);
+    // 실제로 그려진 높이를 재서 A4 한 장보다 길면 문서 전체를 그 비율만큼 줄여요 (항상 1장)
+    const fitOnePage = () => {
+      try {
+        const doc = root.querySelector(".doc");
+        if (!doc) return;
+        const prev = root.getAttribute("style") || "";
+        root.setAttribute("style", "display:block!important;position:absolute;left:-10000px;top:0;width:210mm;visibility:hidden");
+        doc.style.zoom = "";
+        const pageH = 297 * 96 / 25.4 - 6;
+        const h = doc.getBoundingClientRect().height;
+        if (h > pageH) doc.style.zoom = String(Math.max(0.5, Math.floor(pageH / h * 1000) / 1000));
+        root.setAttribute("style", prev);
+      } catch (_) {}
+    };
+    fitOnePage();
     setTimeout(() => {
       try {
         window.print();
@@ -12699,7 +12717,7 @@ function HyuchungdangAdminPanel({
   };
 
   // 운용이 "확정 취소" - 신청 자체는 그대로 두고, 충당교번/확인만 다시 빈 상태로 되돌려요.
-  // (막판 사정 변경 대응용. 신청을 취소하는 게 아니라서 기관사 본인 목록엔 아무 변화 없어요 -
+// (막판 사정 변경 대응용. 신청을 취소하는 게 아니라서 기관사 본인 목록엔 아무 변화 없어요 -
   // 여전히 "신청중"으로 그대로 보여요.)
   const handleCancelByAdmin = r => {
     if (!confirm(`${r.name}님의 ${r.date} 휴충당 확정을 취소할까요? (신청 자체는 유지돼요)`)) return;
