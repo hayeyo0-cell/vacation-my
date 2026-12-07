@@ -1815,10 +1815,10 @@ function App() {
         ...styles.button,
         border: "none",
         color: "#888"
-        },
+      },
       onClick: () => setStep(addManagerOnly ? "chooseBranch" : "chooseRole")
     }, addManagerOnly ? "← 소속 다시 선택" : "← 구분 다시 선택"));
-  }
+    }
 
   // PIN 설정 (1차 입력)
   if (step === "setPin") {
@@ -5449,7 +5449,7 @@ function MainScreen({
   };
   return /*#__PURE__*/React.createElement("div", {
     style: cal.wrap
-    }, /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("div", {
     style: cal.header
   }, /*#__PURE__*/React.createElement("div", {
     style: cal.headerTop
@@ -5458,7 +5458,7 @@ function MainScreen({
       display: "flex",
       alignItems: "center"
     }
-  }, /*#__PURE__*/React.createElement("div", {
+    }, /*#__PURE__*/React.createElement("div", {
     style: cal.userName
   }, currentUser === null || currentUser === void 0 ? void 0 : currentUser.name, "님"), isMidManager && /*#__PURE__*/React.createElement("button", {
     style: cal.switchUserBtn,
@@ -7266,7 +7266,7 @@ function MainScreen({
       color: "#1b3a5c",
       marginBottom: "6px"
     }
-    }, "📢 ", evenMonthOpenInfo.next1Year, "년 ", evenMonthOpenInfo.next1Month, "·", evenMonthOpenInfo.next2Month, "월 휴가 장부 오픈 안내"), /*#__PURE__*/React.createElement("div", {
+  }, "📢 ", evenMonthOpenInfo.next1Year, "년 ", evenMonthOpenInfo.next1Month, "·", evenMonthOpenInfo.next2Month, "월 휴가 장부 오픈 안내"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: "13px",
       color: "#333",
@@ -7278,7 +7278,7 @@ function MainScreen({
       fontWeight: 700,
       marginBottom: "12px",
       textAlign: "center"
-    }
+      }
   }, "⏰ 5일 이내 확인 대기중인 신청 (", branchUpcomingUnconfirmed.length, "건)"), /*#__PURE__*/React.createElement("div", {
     style: {
       maxHeight: "50vh",
@@ -10366,6 +10366,28 @@ function FillStatusPanel({
   const captureRef = useRef(null);
   // 충당 확인자 - 휴가 확인처럼 로그인한 본인이 먼저 나와요
   const [confirmerByDate, setConfirmerByDate] = useState({});
+  // 운용 조(갑·을·병) - 충당 확인할 때 같이 저장돼요. 이 기기에서 마지막으로 고른 조가 기본으로 선택돼요
+  const SHIFT_KEY_ = "fill_ops_shift" + (window.APP_STORAGE_SUFFIX || "");
+  const [lastShift, setLastShift] = useState(() => {
+    try {
+      return localStorage.getItem(SHIFT_KEY_) || "";
+    } catch (_) {
+      return "";
+    }
+  });
+  const [shiftByDate, setShiftByDate] = useState({});
+  const shiftOf = d => shiftByDate[d] || (fillDays[d] && fillDays[d].shift) || lastShift || "";
+  const pickShift_ = (d, v) => {
+    setShiftByDate(prev => ({
+      ...prev,
+      [d]: v
+    }));
+    setLastShift(v);
+    try {
+      localStorage.setItem(SHIFT_KEY_, v);
+    } catch (_) {}
+  };
+  const shiftChanged_ = d => !!(fillDays[d] && fillDays[d].savedBy && shiftOf(d) && fillDays[d].shift !== shiftOf(d));
   const confirmerNames = [actorName_(currentUser), ...(managers || []).filter(m => m.branch === branch).map(m => m.name).sort((a, b) => a.localeCompare(b, "ko"))].filter((n, i, arr) => n && arr.indexOf(n) === i);
   const confirmerOf = d => confirmerByDate[d] || actorName_(currentUser);
   const fmtStamp_ = iso => {
@@ -10676,6 +10698,10 @@ function FillStatusPanel({
   const isDirty = dateStr => !!(drafts[dateStr] && Object.keys(drafts[dateStr]).length);
   const anyDirty = () => Object.keys(drafts).some(isDirty);
   const handleSave = dateStr => {
+    if (!shiftOf(dateStr)) {
+      alert("운용 조(갑·을·병)를 먼저 골라주세요.");
+      return;
+    }
     const day = buildDay(dateStr, true);
     // 임시·특수(임시1~4, 시운전 등)는 여러 명이 같이 해도 돼요 - 휴가자 교번만 겹치는지 봐요
     const picked = day.rows.filter(r => !r.locked && day.isFill(r.fill) && day.needDias.includes(r.fill)).map(r => r.fill);
@@ -10719,6 +10745,7 @@ function FillStatusPanel({
       savedAt: new Date().toISOString(),
       savedBy: confirmerOf(dateStr),
       // 실제로 저장 버튼을 누른 사람 (확인자를 다른 운용원으로 골랐을 때도 남겨둬요)
+      shift: shiftOf(dateStr),
       savedByUser: actorName_(currentUser)
     };
     setSavingDate(dateStr);
@@ -11657,7 +11684,7 @@ function FillStatusPanel({
         fontWeight: 800,
         color: "#085041"
       }
-    }, "✅ 충당 확인"), /*#__PURE__*/React.createElement("span", {
+    }, "✅ 충당 확인", fillDays[dateStr].shift ? ` (${fillDays[dateStr].shift})` : ""), /*#__PURE__*/React.createElement("span", {
       style: {
         fontSize: "12px",
         color: "#0F6E56"
@@ -11671,7 +11698,10 @@ function FillStatusPanel({
         padding: "8px 12px",
         background: "#f4f5f7",
         borderRadius: "10px",
-        display: "none" // 이름 없이 "충당 확인"만 - 확인자 선택칸은 숨겨요
+        maxWidth: "360px",
+        marginLeft: "auto",
+        marginRight: "auto",
+        boxSizing: "border-box"
       }
     }, /*#__PURE__*/React.createElement("span", {
       style: {
@@ -11680,28 +11710,25 @@ function FillStatusPanel({
         fontWeight: 800,
         color: "#1b3a5c"
       }
-    }, "충당 확인자"), /*#__PURE__*/React.createElement("select", {
-      value: confirmerOf(dateStr),
-      onChange: e => {
-        const val = e.target.value;
-        setConfirmerByDate(prev => ({
-          ...prev,
-          [dateStr]: val
-        }));
-      },
-      style: {
-        ...modal.input,
-        width: "130px",
-        flex: "none",
-        padding: "6px 8px",
-        fontSize: "14px",
-        fontWeight: 800,
-        color: "#1b3a5c"
-      }
-    }, confirmerNames.map(n => /*#__PURE__*/React.createElement("option", {
-      key: n,
-      value: n
-    }, n)))), /*#__PURE__*/React.createElement("button", {
+    }, "운용 조"), ["갑", "을", "병"].map(v => {
+      const on = shiftOf(dateStr) === v;
+      return /*#__PURE__*/React.createElement("button", {
+        key: v,
+        type: "button",
+        onClick: () => pickShift_(dateStr, v),
+        style: {
+          width: "48px",
+          padding: "6px 0",
+          borderRadius: "8px",
+          border: on ? "2px solid #185FA5" : "1px solid #c8ccd2",
+          background: on ? "#185FA5" : "#fff",
+          color: on ? "#fff" : "#1b3a5c",
+          fontSize: "15px",
+          fontWeight: 800,
+          cursor: "pointer"
+        }
+      }, v);
+    })), /*#__PURE__*/React.createElement("button", {
       style: {
         ...styles.primaryButton,
         marginTop: "10px",
@@ -11712,7 +11739,7 @@ function FillStatusPanel({
       },
       disabled: saving,
       onClick: () => handleSave(dateStr)
-    }, saving ? "저장 중..." : isDirty(dateStr) ? "저장 (교번앱에 반영) •" : "저장 (교번앱에 반영)"), /*#__PURE__*/React.createElement("button", {
+    }, saving ? "저장 중..." : isDirty(dateStr) || shiftChanged_(dateStr) ? "저장 (교번앱에 반영) •" : "저장 (교번앱에 반영)"), /*#__PURE__*/React.createElement("button", {
       style: {
         ...styles.button,
         marginTop: "8px",
@@ -11856,7 +11883,7 @@ function FillStatusPanel({
     const sb = info && info.savedBy ? `<b>✔ 확인</b><div class="sm">${info.savedAt ? esc(fmtStamp_(info.savedAt)) : ""}</div>` : `<span class="g">미확인</span>`;
     const html = `<div class="doc">
 <div class="ttl">교번운용 현황</div>
-<div class="hd"><span>${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 <span class="wd">${esc(wd)}</span></span><span>${esc(branch)}승무팀 운용</span></div>
+<div class="hd"><span>${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 <span class="wd">${esc(wd)}</span></span><span>${esc(branch)}승무팀 운용${info && info.shift ? `(${esc(info.shift)})` : ""}</span></div>
 <table class="t">${COLG}<tr><th class="side" rowspan="${yugoLines + 2}">유<br>고<br>내<br>역</th><th rowspan="2">성 명</th><th rowspan="2">휴가명</th><th rowspan="2" class="w0">DIA</th><th colspan="2">충당 1</th><th colspan="2">충당 2</th></tr>
 <tr><th>성 명</th><th class="w0">DIA</th><th>성 명</th><th class="w0">DIA</th></tr>${yugoHtml}</table>
 <table class="t">${COLG}<tr><th class="side" rowspan="${opsLines + 1}" style="line-height:1.2">내근<br>유고</th><th>성 명</th><th colspan="2">휴가명</th><th colspan="2">성 명</th><th colspan="2">휴가명</th></tr>${opsHtml}</table>
@@ -12253,7 +12280,7 @@ ${hyuHtml}${chHtml}
         fontWeight: 800,
         textAlign: "center"
       }
-    }, "✅ 충당 확인", savedInfo.savedAt ? ` (${fmtStamp_(savedInfo.savedAt)})` : "")));
+    }, "✅ 충당 확인", savedInfo.shift ? ` ${savedInfo.shift}` : "", savedInfo.savedAt ? ` (${fmtStamp_(savedInfo.savedAt)})` : "")));
     return ReactDOM.createPortal(node, document.body);
   };
   const navBtn = (label, delta) => /*#__PURE__*/React.createElement("button", {
@@ -12717,7 +12744,7 @@ function HyuchungdangAdminPanel({
   };
 
   // 운용이 "확정 취소" - 신청 자체는 그대로 두고, 충당교번/확인만 다시 빈 상태로 되돌려요.
-// (막판 사정 변경 대응용. 신청을 취소하는 게 아니라서 기관사 본인 목록엔 아무 변화 없어요 -
+  // (막판 사정 변경 대응용. 신청을 취소하는 게 아니라서 기관사 본인 목록엔 아무 변화 없어요 -
   // 여전히 "신청중"으로 그대로 보여요.)
   const handleCancelByAdmin = r => {
     if (!confirm(`${r.name}님의 ${r.date} 휴충당 확정을 취소할까요? (신청 자체는 유지돼요)`)) return;
