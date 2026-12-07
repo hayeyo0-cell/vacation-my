@@ -1791,7 +1791,7 @@ function App() {
       }
     }, /*#__PURE__*/React.createElement("option", {
       value: ""
-      }, "이름 선택"), [...nameOptions].sort((a, b) => a.name.localeCompare(b.name, "ko")).map(emp => /*#__PURE__*/React.createElement("option", {
+    }, "이름 선택"), [...nameOptions].sort((a, b) => a.name.localeCompare(b.name, "ko")).map(emp => /*#__PURE__*/React.createElement("option", {
       key: emp.id,
       value: emp.id
     }, emp.name))), selectedNameEntry && selectedIsManager && /*#__PURE__*/React.createElement("div", {
@@ -3584,7 +3584,7 @@ function MainScreen({
       await window.WatchAPI.add(me.branch, dateStr, {
         id: me.id,
         name: me.name
-        });
+      });
       setMyWatches_(me, [...myWatchDates, dateStr]);
       setMyWatchDates(getMyWatches_(me));
       alert(`🔔 ${dateStr} 관심 등록했어요.\n${pushMsg}\n\n· 관심 등록한 모두에게 동시에 알려요 (먼저 신청한 분이 가져가요)`);
@@ -4789,15 +4789,17 @@ function MainScreen({
       alert("DIA를 입력해주세요");
       return;
     }
-    if (managerFormType === "기타" && !managerFormOtherReason.trim()) {
+    if (!managerFormUnassigned && managerFormType === "기타" && !managerFormOtherReason.trim()) {
       alert("기타 사유를 입력해주세요");
       return;
     }
-    const finalVacationType = managerFormType === "기타" ? `기타: ${managerFormOtherReason.trim()}` : managerFormType;
+    // 대상자 미정 = 보장인원 제외 "충당근무" (시운전·임시열차 등)
+    const finalVacationType = managerFormUnassigned ? "충당근무" : managerFormType === "기타" ? `기타: ${managerFormOtherReason.trim()}` : managerFormType;
 
     // ★ 대상자 미정이면 이름과 DIA 모두 미지정
     const finalName = managerFormUnassigned ? "미지정" : target.name;
-    const finalDia = managerFormUnassigned ? "미지정" : normalizeSInput_(currentUser.branch, selectedDate, managerFormDia, holidaySet);
+    // 대상자 미정이어도 DIA(임시열차·시운전 등)를 골랐으면 그대로 저장해요 - 안 고르면 "미지정"
+    const finalDia = managerFormUnassigned && !managerFormDia.trim() ? "미지정" : normalizeSInput_(currentUser.branch, selectedDate, managerFormDia, holidaySet);
 
     // 🆕 저장 전 확인 (최신 기록 기준) - 같은 사람을 같은 날 두 번 넣는 건 막고,
     // 보장인원을 넘으면 한 번 물어봐요 (운용 판단으로 넘겨서 기록하는 건 가능)
@@ -5106,11 +5108,14 @@ function MainScreen({
   const startAssigning = record => {
     setAssigningRecordId(record.id);
     setAssignPersonId("");
-    setAssignDia("");
+    // 미지정으로 등록할 때 DIA(임시열차·시운전 등)를 골라뒀으면 그대로 이어받아요
+    setAssignDia(record.dia && record.dia !== "미지정" ? record.dia : "");
   };
   const handleAssignPersonSelect = (record, personId) => {
     setAssignPersonId(personId);
     // 사람을 고르면, 그 사람의 그날 원래 교번을 DIA 기본값으로 자동으로 채워줘요 (원하면 아래에서 바꿀 수 있어요)
+    // 단, 미리 골라둔 DIA(임시열차·시운전 등)가 있으면 그걸 그대로 둬요
+    if (record.dia && record.dia !== "미지정") return;
     const autoDia = personId ? codeForEmployeeOnDate(personId, record.date) : "";
     setAssignDia(autoDia || "");
   };
@@ -5377,7 +5382,7 @@ function MainScreen({
           textAlign: "left",
           padding: "6px 3px"
         }
-        }, /*#__PURE__*/React.createElement("span", {
+      }, /*#__PURE__*/React.createElement("span", {
         style: {
           color: v.unassigned ? "#e08a20" : undefined,
           fontWeight: v.unassigned ? 700 : undefined
@@ -5408,7 +5413,7 @@ function MainScreen({
       }, "✅", ghostShow_(v.confirmedBy)) : /*#__PURE__*/React.createElement("span", {
         style: {
           color: "#ccc"
-        }
+          }
       }, "대기중"))));
     }))));
   };
@@ -5779,7 +5784,13 @@ function MainScreen({
         setManagerFormUnassigned(e.target.checked);
         if (e.target.checked) setManagerTargetId("");
       }
-    }), "대상자 미정으로 먼저 등록 (시운전 등 - 나중에 사람 배정)")), !managerFormUnassigned && /*#__PURE__*/React.createElement("div", {
+    }), "대상자 미정으로 먼저 등록 (시운전 등 - 나중에 사람 배정)"), managerFormUnassigned && /*#__PURE__*/React.createElement("div", {
+      style: {
+        fontSize: "12px",
+        color: "#7a6fb0",
+        marginTop: "-4px"
+      }
+    }, "보장인원 제외 충당근무예요 · 아래 근무에서 🚆 임시·특수로 임시열차·시운전·직접 입력을 고르거나, 미지정으로 두고 나중에 정해요")), !managerFormUnassigned && /*#__PURE__*/React.createElement("div", {
       style: modal.formRow
     }, /*#__PURE__*/React.createElement("label", {
       style: modal.label
@@ -5798,7 +5809,7 @@ function MainScreen({
     }, "이름 선택"), [...branchAllEmployees].sort((a, b) => a.name.localeCompare(b.name, "ko")).map(emp => /*#__PURE__*/React.createElement("option", {
       key: emp.id,
       value: emp.id
-    }, emp.name)))), /*#__PURE__*/React.createElement("div", {
+    }, emp.name)))), !managerFormUnassigned && /*#__PURE__*/React.createElement("div", {
       style: modal.formRow
     }, /*#__PURE__*/React.createElement("label", {
       style: modal.label
@@ -5816,7 +5827,7 @@ function MainScreen({
     }, CAPACITY_TYPES.map(t => /*#__PURE__*/React.createElement("option", {
       key: t,
       value: t
-    }, t))))), managerFormType === "기타" && /*#__PURE__*/React.createElement("div", {
+    }, t))))), !managerFormUnassigned && managerFormType === "기타" && /*#__PURE__*/React.createElement("div", {
       style: modal.formRow
     }, /*#__PURE__*/React.createElement("label", {
       style: modal.label
@@ -5829,18 +5840,22 @@ function MainScreen({
       style: modal.formRow
     }, /*#__PURE__*/React.createElement("label", {
       style: modal.label
-    }, "DIA"), /*#__PURE__*/React.createElement("select", {
+    }, managerFormUnassigned ? "근무" : "DIA"), /*#__PURE__*/React.createElement(SpecialCodeSelect, {
+      // 🚆 충당 현황처럼 임시1~4·직접 입력(예: 시운전)도 고를 수 있어요
       style: modal.input,
       value: managerFormDia,
-      onChange: e => setManagerFormDia(e.target.value)
-    }, /*#__PURE__*/React.createElement("option", {
-      value: ""
-    }, "교번을 선택해주세요"), managerFormDia && !managerBranchCodes.includes(managerFormDia) && /*#__PURE__*/React.createElement("option", {
-      value: managerFormDia
-    }, managerFormDia, " (본인 교번)"), managerBranchCodes.map(c => /*#__PURE__*/React.createElement("option", {
-      key: c,
-      value: c
-    }, withSLabel(currentUser.branch, selectedDate, c, holidaySet))))), /*#__PURE__*/React.createElement("div", {
+      options: [{
+        value: "",
+        label: managerFormUnassigned ? "미지정 (이름 나중에 정하기)" : "교번을 선택해주세요"
+      }, ...(managerFormDia && !managerBranchCodes.includes(managerFormDia) && !isSpecialFillCode_(currentUser.branch, managerFormDia) ? [{
+        value: managerFormDia,
+        label: managerFormDia + " (본인 교번)"
+      }] : []), ...managerBranchCodes.map(c => ({
+        value: c,
+        label: withSLabel(currentUser.branch, selectedDate, c, holidaySet)
+      }))],
+      onChange: v => setManagerFormDia(v)
+    })), /*#__PURE__*/React.createElement("div", {
       style: modal.formRow
     }, /*#__PURE__*/React.createElement("label", {
       style: modal.label
@@ -6240,19 +6255,23 @@ function MainScreen({
       }, "사람 선택"), [...branchAllEmployees].sort((a, b) => a.name.localeCompare(b.name, "ko")).map(emp => /*#__PURE__*/React.createElement("option", {
         key: emp.id,
         value: emp.id
-      }, emp.name))), /*#__PURE__*/React.createElement("select", {
+      }, emp.name))), /*#__PURE__*/React.createElement(SpecialCodeSelect, {
+        // 🚆 임시1~4·직접 입력(예: 시운전)도 고를 수 있어요 (칸이 좁아서 가운데 작은 창으로 떠요)
+        popup: true,
         value: assignDia,
-        onChange: e => setAssignDia(e.target.value),
+        options: [{
+          value: "",
+          label: "DIA 선택"
+        }, ...managerBranchCodes.map(c => ({
+          value: c,
+          label: c
+        }))],
+        onChange: v => setAssignDia(v),
         style: {
           fontSize: "11px",
           padding: "3px"
         }
-      }, /*#__PURE__*/React.createElement("option", {
-        value: ""
-      }, "DIA 선택"), managerBranchCodes.map(c => /*#__PURE__*/React.createElement("option", {
-        key: c,
-        value: c
-      }, c))), /*#__PURE__*/React.createElement("div", {
+      }), /*#__PURE__*/React.createElement("div", {
         style: {
           display: "flex",
           gap: "4px"
@@ -6280,7 +6299,29 @@ function MainScreen({
           cursor: "pointer"
         },
         onClick: () => startAssigning(v)
-      }, "배정하기")), v.createdAt && /*#__PURE__*/React.createElement("div", {
+      }, "배정하기")), v.unassigned && isMidManager && !cancelled && assigningRecordId !== v.id && /*#__PURE__*/React.createElement("div", {
+        style: {
+          marginTop: "4px"
+        }
+      }, /*#__PURE__*/React.createElement(SpecialCodeSelect, {
+        // ✏️ 근무 정하기 - 미지정 → 시운전·임시열차·직접 입력 (나중에 이름이 정해지면 여기서 바꿔요)
+        popup: true,
+        value: v.dia && v.dia !== "미지정" ? v.dia : "",
+        options: [{
+          value: "",
+          label: "✏️ 근무: 미지정"
+        }],
+        onChange: code => {
+          VacFacade.update(v.branch, v.date, v.id, {
+            dia: code || "미지정"
+          }).then(() => refreshDays([v.date])).catch(err => alert("근무 저장 실패: " + (err && err.message ? err.message : err)));
+        },
+        style: {
+          fontSize: "11px",
+          padding: "2px 4px",
+          maxWidth: "140px"
+        }
+      })), v.createdAt && /*#__PURE__*/React.createElement("div", {
         style: {
           fontSize: "12px",
           color: "#333"
@@ -6717,7 +6758,9 @@ function MainScreen({
     onClose: closeModal,
     employees: employees,
     managers: managers,
-    holidaySet: holidaySet
+    holidaySet: holidaySet,
+    monthMap: monthMap,
+    monthMapYm: monthMapYm_.current
   })), showFillStatus && /*#__PURE__*/React.createElement(ErrorBoundary, {
     onClose: closeModal
   }, /*#__PURE__*/React.createElement(FillStatusPanel, {
@@ -7175,7 +7218,7 @@ function MainScreen({
       padding: "12px",
       marginBottom: "14px",
       textAlign: "left"
-    }
+      }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: "14px",
@@ -7290,6 +7333,15 @@ const SPECIAL_STYLE_ = {
   fontWeight: 800
 };
 // 교번틀에 없는 글자(임시1~4, 시운전 등)면 임시·특수로 봐요
+// 📌 이 날 "대상자 미정"으로 등록해 둔 근무 이름들 (시운전·임시열차 등) - 휴충당·충당 현황에서 DIA처럼 골라요
+function registeredDuties_(records) {
+  const out = [];
+  (records || []).forEach(v => {
+    const d = v && String(v.dia || "").trim();
+    if (v && v.unassigned && v.status !== "취소됨" && d && d !== "미지정" && !out.includes(d)) out.push(d);
+  });
+  return out;
+}
 function isSpecialFillCode_(branch, f) {
   const c = String(f || "").trim();
   if (!c || ["대기", "대기확정", "又", "대기휴무"].includes(c)) return false;
@@ -10361,7 +10413,8 @@ function FillStatusPanel({
     const draft = useDraft && drafts[dateStr] || {};
     // ⏳ 초과 대기는 아직 휴가자가 아니라 충당 대상에서 빼요 (보장 안으로 올라오면 그때부터 들어가요)
     const overIdsF = overflowSplit_(branch, dateStr, vacs.filter(r => r.date === dateStr), holidaySet, vacs.filter(r => r.date === addDaysStr_(dateStr, -1))).overIds;
-    const recs = sortRecordsForDisplay(vacs.filter(r => r.date === dateStr && !overIdsF.has(r.id)));
+    // 대상자 미정 충당근무(시운전 등)는 휴가자가 아니라 빼요 - 대신 대기·휴충당 선택칸에 "📌 등록된 근무"로 나와요
+    const recs = sortRecordsForDisplay(vacs.filter(r => r.date === dateStr && !r.unassigned && !overIdsF.has(r.id)));
     const sCodes = S_CODE_MAP[branch] && S_CODE_MAP[branch][getDayType(dateStr, holidaySet)] || [];
     // 🔄 그날 교번변경 (운용이 입력) - 충당보다 먼저 적용해요. 저장 전 고치는 중이면 그 값으로.
     const changes = draft.__changes !== undefined ? draft.__changes : fillDays[dateStr] && Array.isArray(fillDays[dateStr].changes) ? fillDays[dateStr].changes : [];
@@ -10401,7 +10454,8 @@ function FillStatusPanel({
         dia,
         name: r.name,
         type: r.vacationType,
-        noNeed: noNeed(dia),
+        noNeed: noNeed(dia) || !!r.unassigned, // 대상자 미정(시운전 등 미리 등록)은 아직 메울 자리가 아니에요
+        unassigned: !!r.unassigned,
         rest: isRestDia(dia),
         confirmed: !!r.confirmedBy
       };
@@ -11439,7 +11493,13 @@ function FillStatusPanel({
           }, txt);
         } else {
           // "대기" = 아직 안 정함(미정), "대기확정" = 이날 실제로 대기 근무 (교번앱은 그대로, 알림은 가요)
-          const options = ["대기", "대기확정", ...day.needDias.filter((d, i) => day.needDias.indexOf(d) === i && (!coveredBy[d] || coveredBy[d] === r.key))];
+          // 📌 이 날 등록된 근무(시운전·임시열차 등) - 누가 이미 맡았으면 이름을 같이 보여줘요
+          const regDuties = registeredDuties_(vacs.filter(x => x.date === dateStr)).filter(c => !day.needDias.includes(c));
+          const regLabel = c => {
+            const t = day.rows.find(x => x !== r && x.fill === c);
+            return `📌 🚆 ${c} ${t ? `(${t.label} ${t.emp.name})` : "(등록된 근무)"}`;
+          };
+          const options = ["대기", "대기확정", ...regDuties, ...day.needDias.filter((d, i) => day.needDias.indexOf(d) === i && (!coveredBy[d] || coveredBy[d] === r.key))];
           const undecided = !r.fill || r.fill === "대기";
           const sbConfirmed = r.fill === "대기확정";
           right = /*#__PURE__*/React.createElement(SpecialCodeSelect, {
@@ -11447,7 +11507,7 @@ function FillStatusPanel({
             value: r.fill || "대기",
             options: options.map(o => ({
               value: o,
-              label: o === "대기" ? "미정 (선택 전)" : o === "대기확정" ? "✅ 대기 확정" : `${o} (${nameOfDia[o] || ""})`
+              label: o === "대기" ? "미정 (선택 전)" : o === "대기확정" ? "✅ 대기 확정" : regDuties.includes(o) ? regLabel(o) : `${o} (${nameOfDia[o] || ""})`
             })),
             onChange: val => {
               setDrafts(prev => ({
@@ -11621,7 +11681,7 @@ function FillStatusPanel({
     const rowsAll = day.rows || [];
     const coverOf = dia => rowsAll.find(r => r.fill && r.fill === dia && day.isFill(r.fill)); // 휴충당도 충당 2 칸에 적고, 아래 휴충당 칸에도 한 번 더 적어요
     // 유고내역 - 휴가자별 충당1(전날 야간 이어서 하는 사람) / 충당2(최종으로 메운 사람)
-    const yugo = (day.needs || []).filter(n => !n.vacancy).map(n => {
+    const yugo = (day.needs || []).filter(n => !n.vacancy && !n.unassigned).map(n => { // 미지정 충당근무(시운전 등)는 유고가 아니라 빼요 - 필요하면 비고에
       const out = {
         name: n.name,
         type: n.type,
@@ -12290,7 +12350,9 @@ function HyuchungdangAdminPanel({
   onClose,
   employees,
   managers,
-  holidaySet
+  holidaySet,
+  monthMap: parentMonthMap,
+  monthMapYm
 }) {
   const now = new Date();
   const [viewYear, setViewYear] = useState(now.getFullYear());
@@ -12302,6 +12364,41 @@ function HyuchungdangAdminPanel({
   const [showAssignForm, setShowAssignForm] = useState(false); // "+ 휴충당 지정" 폼 표시 여부
   const [assignTargetId, setAssignTargetId] = useState("");
   const [assignSubstituteDia, setAssignSubstituteDia] = useState("");
+  // 📌 이 날 등록된 근무(대상자 미정으로 등록한 시운전·임시열차 등) - 보고 있는 달만, 달력에서 이미 읽은 달이면 다시 안 읽어요
+  const [regByDate, setRegByDate] = useState({});
+  const regLoaded_ = useRef({});
+  useEffect(() => {
+    const ym = `${viewYear}-${pad2(viewMonth + 1)}`;
+    if (regLoaded_.current[ym]) return;
+    regLoaded_.current[ym] = true;
+    const build = list => {
+      const byDate = {};
+      (list || []).forEach(v => {
+        if (v && v.date) (byDate[v.date] = byDate[v.date] || []).push(v);
+      });
+      const m = {};
+      Object.keys(byDate).forEach(d => {
+        const r = registeredDuties_(byDate[d]);
+        if (r.length) m[d] = r;
+      });
+      setRegByDate(prev => ({
+        ...prev,
+        ...m
+      }));
+    };
+    if (monthMapYm === ym && parentMonthMap) {
+      build(Object.values(parentMonthMap).flat());
+      return;
+    }
+    const end = `${ym}-${pad2(new Date(viewYear, viewMonth + 1, 0).getDate())}`;
+    waitForFirestore().then(() => VacFacade.getByRange(`${ym}-01`, end, branch)).then(build).catch(() => {
+      regLoaded_.current[ym] = false;
+    });
+  }, [viewYear, viewMonth]);
+  const regOpts_ = d => (regByDate[d] || []).map(c => ({
+    value: c,
+    label: "📌 등록된 근무: 🚆 " + c
+  }));
   const [assignSaving, setAssignSaving] = useState(false);
 
   // 월 달력 스와이프용 (휴가 달력과 동일한 방식)
@@ -12852,7 +12949,7 @@ function HyuchungdangAdminPanel({
       options: [{
         value: "",
         label: "선택"
-      }, ...substituteCodes.map(c => ({
+      }, ...regOpts_(r.date), ...substituteCodes.map(c => ({
         value: c,
         label: c
       }))],
@@ -12980,7 +13077,7 @@ function HyuchungdangAdminPanel({
       options: [{
         value: "",
         label: "교번을 선택해주세요"
-      }, ...substituteCodes.map(c => ({
+      }, ...regOpts_(selectedDate), ...substituteCodes.map(c => ({
         value: c,
         label: c
       }))],
