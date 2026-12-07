@@ -10473,6 +10473,7 @@ function FillStatusPanel({
     });
     const vacByName = {};
     recs.forEach(r => {
+      if (r.hyuLinkId) return; // 🔗 쉬는 날 배정(휴충당으로 연결된 기록)은 휴가자 줄 "又"로 덮지 않고 휴충당 줄 그대로 보여요
       vacByName[r.name] = r;
     });
     // 충당이 필요 없는 휴가 교번: 대기(대N·대N~), S교번(운휴), 미지정
@@ -10684,7 +10685,7 @@ function FillStatusPanel({
     });
     // 그날 휴가자 명단 - 교번앱 전체 화면에서 휴가자 칸을 흐리게 보여주는 데 써요
     const vacsOut = {};
-    day.recs.filter(v => v.status !== "취소됨" && v.name).forEach(v => {
+    day.recs.filter(v => v.status !== "취소됨" && v.name && !v.hyuLinkId).forEach(v => { // 🔗 휴충당으로 연결된 기록은 교번앱에 휴가자로 안 보내요 (충당 교번으로 나가요)
       vacsOut[v.name] = {
         type: v.vacationType || "",
         dia: v.dia || ""
