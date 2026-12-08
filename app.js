@@ -1668,7 +1668,8 @@ function App() {
       }
       if (data.resetRequest) {
         setResetTarget(target);
-        set        return;
+        setStep("resetRequested");
+        return;
       }
       if (!confirm(`${target.name}님, 관리자에게 PIN 재설정을 요청할까요?\n\n관리자가 확인하면 새 PIN으로 다시 등록할 수 있어요.\n${sameDevice ? "(지금 쓰는 이 폰이라 재승인 없이 바로 사용할 수 있어요)" : "(새 기기라서 다시 등록한 뒤 관리자 승인을 한 번 더 받아요)"}\n휴가 기록은 그대로 남아 있어요.`)) return;
       return window.ApprovalAPI.patch(target.id, {
@@ -3339,7 +3340,6 @@ function MainScreen({
       return window.SystemAPI.getBackupMeta();
     }).then(meta => {
       var _meta$lastBackupAt;
-Step("resetRequested");
       if (cancelled) return;
       const ms = meta !== null && meta !== void 0 && (_meta$lastBackupAt = meta.lastBackupAt) !== null && _meta$lastBackupAt !== void 0 && _meta$lastBackupAt.toMillis ? meta.lastBackupAt.toMillis() : null;
       if (!ms) {
