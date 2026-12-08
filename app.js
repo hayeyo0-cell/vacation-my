@@ -6172,27 +6172,7 @@ function MainScreen({
         alignItems: "center",
         gap: "8px"
       }
-    }, "휴가자 ", activeCount - (gyeongsanInfo && gyeongsanInfo.overCount || 0), "명", gyeongsanInfo && ` · 보장대상 ${gyeongsanInfo.capacityCount}/${gyeongsanInfo.capacity}명 (여유 ${Math.max(0, gyeongsanInfo.remain)}명)${gyeongsanInfo.overCount ? ` · ⏳ 초과 대기 ${gyeongsanInfo.overCount}/${OVERFLOW_EXTRA_}` : ""}`, isMidManager && /*#__PURE__*/React.createElement("button", {
-      type: "button",
-      style: {
-        color: "#1a73e8",
-        fontWeight: 700,
-        background: "none",
-        border: "none",
-        padding: 0,
-        fontFamily: "inherit",
-        textDecoration: "underline",
-        cursor: "pointer",
-        userSelect: "none",
-        WebkitUserSelect: "none"
-      },
-      onClick: () => renumberDayPriorities_(selectedDate, currentUser.branch, freshRecords => {
-        setMonthMap(prev => ({
-          ...prev,
-          [selectedDate]: freshRecords
-        }));
-      })
-    }, "🔄 순번 정리"))), !(isMidManager && isWideScreen) && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    }, "휴가자 ", activeCount - (gyeongsanInfo && gyeongsanInfo.overCount || 0), "명", gyeongsanInfo && ` · 보장대상 ${gyeongsanInfo.capacityCount}/${gyeongsanInfo.capacity}명 (여유 ${Math.max(0, gyeongsanInfo.remain)}명)${gyeongsanInfo.overCount ? ` · ⏳ 초과 대기 ${gyeongsanInfo.overCount}/${OVERFLOW_EXTRA_}` : ""}`)), !(isMidManager && isWideScreen) && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
         alignItems: "center",
@@ -6228,28 +6208,7 @@ function MainScreen({
         gap: "8px",
         flexWrap: "wrap"
       }
-    }, "휴가자 ", activeCount - (gyeongsanInfo && gyeongsanInfo.overCount || 0), "명", gyeongsanInfo && ` · 보장대상 ${gyeongsanInfo.capacityCount}/${gyeongsanInfo.capacity}명 (여유 ${Math.max(0, gyeongsanInfo.remain)}명)${gyeongsanInfo.overCount ? ` · ⏳ 초과 대기 ${gyeongsanInfo.overCount}/${OVERFLOW_EXTRA_}` : ""}`, isMidManager && /*#__PURE__*/React.createElement("button", {
-      type: "button",
-      style: {
-        color: "#1a73e8",
-        fontWeight: 700,
-        fontSize: "12px",
-        background: "none",
-        border: "none",
-        padding: 0,
-        fontFamily: "inherit",
-        textDecoration: "underline",
-        cursor: "pointer",
-        userSelect: "none",
-        WebkitUserSelect: "none"
-      },
-      onClick: () => renumberDayPriorities_(selectedDate, currentUser.branch, freshRecords => {
-        setMonthMap(prev => ({
-          ...prev,
-          [selectedDate]: freshRecords
-        }));
-      })
-    }, "🔄 순번 정리")), !isMidManager && /*#__PURE__*/React.createElement("div", {
+    }, "휴가자 ", activeCount - (gyeongsanInfo && gyeongsanInfo.overCount || 0), "명", gyeongsanInfo && ` · 보장대상 ${gyeongsanInfo.capacityCount}/${gyeongsanInfo.capacity}명 (여유 ${Math.max(0, gyeongsanInfo.remain)}명)${gyeongsanInfo.overCount ? ` · ⏳ 초과 대기 ${gyeongsanInfo.overCount}/${OVERFLOW_EXTRA_}` : ""}`), !isMidManager && /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: "13px",
         color: "#1b3a5c",
@@ -13588,13 +13547,6 @@ function HyuchungdangAdminPanel({
   }, "🔁 휴충당 신청 현황"), /*#__PURE__*/React.createElement("div", {
     style: cal.headerBtnRow
   }, /*#__PURE__*/React.createElement("button", {
-    style: {
-      ...adminStyles.adminBtn,
-      fontSize: "10px"
-    },
-    onClick: handleFillMissingTimestamps,
-    title: "신청 시각이 비어있는 옛날 건에만 지금 시각을 채워요"
-  }, "⏱️ 시각 채우기"), /*#__PURE__*/React.createElement("button", {
     style: adminStyles.adminBtn,
     onClick: onClose
   }, "닫기"))), /*#__PURE__*/React.createElement("div", {
