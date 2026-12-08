@@ -1668,8 +1668,7 @@ function App() {
       }
       if (data.resetRequest) {
         setResetTarget(target);
-        setStep("resetRequested");
-        return;
+        set        return;
       }
       if (!confirm(`${target.name}님, 관리자에게 PIN 재설정을 요청할까요?\n\n관리자가 확인하면 새 PIN으로 다시 등록할 수 있어요.\n${sameDevice ? "(지금 쓰는 이 폰이라 재승인 없이 바로 사용할 수 있어요)" : "(새 기기라서 다시 등록한 뒤 관리자 승인을 한 번 더 받아요)"}\n휴가 기록은 그대로 남아 있어요.`)) return;
       return window.ApprovalAPI.patch(target.id, {
@@ -3340,6 +3339,7 @@ function MainScreen({
       return window.SystemAPI.getBackupMeta();
     }).then(meta => {
       var _meta$lastBackupAt;
+Step("resetRequested");
       if (cancelled) return;
       const ms = meta !== null && meta !== void 0 && (_meta$lastBackupAt = meta.lastBackupAt) !== null && _meta$lastBackupAt !== void 0 && _meta$lastBackupAt.toMillis ? meta.lastBackupAt.toMillis() : null;
       if (!ms) {
@@ -10400,6 +10400,8 @@ function FillStatusPanel({
   const [dvFit, setDvFit] = useState(1);
   const [dvIdx, setDvIdx] = useState(0);
   const dvScrollRef = useRef(null);
+  const dvInnerRef = useRef(null);
+  const dvPinchRef = useRef(null); // 두 손가락 확대·축소 중인 상태
   const dvCacheRef = useRef({
     key: null,
     pages: [],
@@ -12500,6 +12502,61 @@ ${scope} .pt{text-align:right;font-size:9px;color:#777;margin-top:1.5mm}`;
       setDvZoom(z);
       setTimeout(() => dvGoTo_(keep, false), 40);
     };
+    // 두 손가락으로 벌리고 오므리면 PDF 보기처럼 커지고 작아져요 (손가락 사이 지점을 기준으로)
+    const pinchDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const onPinchStart = e => {
+      if (!e.touches || e.touches.length !== 2 || docView.loading) return;
+      const sc = dvScrollRef.current;
+      const inner = dvInnerRef.current;
+      if (!sc || !inner) return;
+      const t = e.touches;
+      const mx = (t[0].clientX + t[1].clientX) / 2;
+      const my = (t[0].clientY + t[1].clientY) / 2;
+      const r = inner.getBoundingClientRect();
+      dvPinchRef.current = {
+        d0: pinchDist(t),
+        z0: dvZoom,
+        s0: scale,
+        ratio: 1,
+        mx,
+        my,
+        ox: (mx - r.left) / scale,
+        oy: (my - r.top) / scale
+      };
+      inner.style.transformOrigin = `${dvPinchRef.current.ox}px ${dvPinchRef.current.oy}px`;
+    };
+    const onPinchMove = e => {
+      const pz = dvPinchRef.current;
+      if (!pz || !e.touches || e.touches.length !== 2) return;
+      const inner = dvInnerRef.current;
+      if (!inner) return;
+      const minR = 0.4 * dvFit / pz.s0;
+      const maxR = 3 * dvFit / pz.s0;
+      pz.ratio = Math.max(minR, Math.min(maxR, pinchDist(e.touches) / pz.d0));
+      inner.style.transform = `scale(${pz.ratio})`;
+    };
+    const onPinchEnd = e => {
+      const pz = dvPinchRef.current;
+      if (!pz || e.touches && e.touches.length >= 2) return;
+      dvPinchRef.current = null;
+      const sc = dvScrollRef.current;
+      const inner = dvInnerRef.current;
+      if (inner) inner.style.transform = "";
+      if (!sc || Math.abs(pz.ratio - 1) < 0.02) return;
+      const nz = Math.max(0.4, Math.min(3, pz.z0 * pz.ratio));
+      const scRect = sc.getBoundingClientRect();
+      const fx = pz.mx - scRect.left;
+      const fy = pz.my - scRect.top;
+      const k = nz * dvFit / pz.s0;
+      const left0 = sc.scrollLeft;
+      const top0 = sc.scrollTop;
+      setDvZoom(nz);
+      // 손가락 사이에 있던 곳이 그대로 그 자리에 있도록 스크롤을 맞춰요
+      setTimeout(() => {
+        sc.scrollLeft = (left0 + fx) * k - fx;
+        sc.scrollTop = (top0 + fy) * k - fy;
+      }, 0);
+    };
     const node = /*#__PURE__*/React.createElement("div", {
       style: {
         position: "fixed",
@@ -12508,7 +12565,12 @@ ${scope} .pt{text-align:right;font-size:9px;color:#777;margin-top:1.5mm}`;
         background: "#525861",
         display: "flex",
         flexDirection: "column"
-      }
+      },
+      // 화면을 눌러도 뒤에 있는 충당 현황 창이 닫히지 않게 막아요
+      onClick: e => e.stopPropagation(),
+      onMouseDown: e => e.stopPropagation(),
+      onTouchStart: e => e.stopPropagation(),
+      onTouchEnd: e => e.stopPropagation()
     }, /*#__PURE__*/React.createElement("div", {
       style: {
         background: "#2b2f36",
@@ -12547,7 +12609,7 @@ ${scope} .pt{text-align:right;font-size:9px;color:#777;margin-top:1.5mm}`;
       }
     }, Math.round(scale * 100), "%"), /*#__PURE__*/React.createElement("button", {
       style: barBtn,
-      onClick: () => zoomTo(Math.min(2.5, Math.round((dvZoom + 0.1) * 10) / 10))
+      onClick: () => zoomTo(Math.min(3, Math.round((dvZoom + 0.1) * 10) / 10))
     }, "＋"), /*#__PURE__*/React.createElement("button", {
       style: barBtn,
       onClick: () => zoomTo(1)
@@ -12594,8 +12656,14 @@ ${scope} .pt{text-align:right;font-size:9px;color:#777;margin-top:1.5mm}`;
       style: {
         flex: "1 1 auto",
         overflow: "auto",
-        WebkitOverflowScrolling: "touch"
+        WebkitOverflowScrolling: "touch",
+        touchAction: "pan-x pan-y",
+        overscrollBehavior: "contain"
       },
+      onTouchStart: onPinchStart,
+      onTouchMove: onPinchMove,
+      onTouchEnd: onPinchEnd,
+      onTouchCancel: onPinchEnd,
       onScroll: () => {
         const sc = dvScrollRef.current;
         if (!sc) return;
@@ -12615,9 +12683,14 @@ ${scope} .pt{text-align:right;font-size:9px;color:#777;margin-top:1.5mm}`;
         fontSize: "16px"
       }
     }, "📄 문서를 불러오는 중이에요...") : /*#__PURE__*/React.createElement("div", {
+      ref: dvInnerRef,
       style: {
         zoom: scale,
-        padding: "14px 0 40px"
+        padding: "14px 10px 40px",
+        width: "fit-content",
+        minWidth: `calc(${(100 / scale).toFixed(3)}% - 20px)`,
+        margin: "0 auto",
+        willChange: "transform"
       }
     }, /*#__PURE__*/React.createElement("style", null, css + "[data-dvpage] .pt{display:none}"), pages.map(p => {
       const pd = new Date(p.d + "T00:00:00");
