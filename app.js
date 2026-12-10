@@ -10483,6 +10483,7 @@ function FillStatusPanel({
   const [dvZoom, setDvZoom] = useState(1); // 1 = 폭맞춤
   const [dvFit, setDvFit] = useState(1);
   const [dvIdx, setDvIdx] = useState(0);
+  const [dvPrint, setDvPrint] = useState(null); // 🖨️ 출력할 구간 { from, to }
   const dvScrollRef = useRef(null);
   const dvInnerRef = useRef(null);
   const dvPinchRef = useRef(null); // 두 손가락 확대·축소 중인 상태
@@ -12212,6 +12213,68 @@ ${scope} .pt{text-align:right;font-size:9px;color:#777;margin-top:1.5mm}`;
     }, 50);
   };
 
+  // 🖨️ 여러 날 한 번에 출력 (모아보기에서) - 날짜마다 A4 한 장씩, 문서 출력과 같은 페이지 설정
+  const printFillDocs_ = dates => {
+    if (!dates || !dates.length) return;
+    let html = "";
+    let css = `@page{size:A4 portrait;margin:0}
+@media screen{#fillPrintRoot{display:none}}
+@media print{body>*:not(#fillPrintRoot){display:none!important}html,body{background:#fff!important;height:auto!important;overflow:visible!important;margin:0!important;padding:0!important}#fillPrintRoot{display:block!important}}
+#fillPrintRoot .fpg{page-break-after:always;break-after:page}
+#fillPrintRoot .fpg:last-child{page-break-after:auto;break-after:auto}
+`;
+    dates.forEach(d => {
+      const sc = "fpg" + d.replace(/-/g, "");
+      try {
+        const p = fillDocParts_(d, "#" + sc);
+        html += `<div class="fpg" id="${sc}">${p.html}</div>`;
+        css += p.css + "\n";
+      } catch (e) {
+        console.warn("출력 문서 만들기 실패:", d, e);
+      }
+    });
+    try {
+      document.getElementById("fillPrintRoot")?.remove();
+      document.getElementById("fillPrintStyle")?.remove();
+    } catch (_) {}
+    const st = document.createElement("style");
+    st.id = "fillPrintStyle";
+    st.textContent = css;
+    document.head.appendChild(st);
+    const root = document.createElement("div");
+    root.id = "fillPrintRoot";
+    root.innerHTML = html;
+    document.body.appendChild(root);
+    const cleanup = () => {
+      try {
+        root.remove();
+        st.remove();
+      } catch (_) {}
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    // 날짜마다 A4 한 장보다 길면 그 장만 살짝 줄여요
+    try {
+      const prev = root.getAttribute("style") || "";
+      root.setAttribute("style", "display:block!important;position:absolute;left:-10000px;top:0;width:210mm;visibility:hidden");
+      const pageH = 297 * 96 / 25.4 - 6;
+      root.querySelectorAll(".fpg .doc").forEach(doc => {
+        doc.style.zoom = "";
+        const h = doc.getBoundingClientRect().height;
+        if (h > pageH) doc.style.zoom = String(Math.max(0.5, Math.floor(pageH / h * 1000) / 1000));
+      });
+      root.setAttribute("style", prev);
+    } catch (_) {}
+    setTimeout(() => {
+      try {
+        window.print();
+      } catch (err) {
+        alert("이 기기에서는 인쇄 창을 열 수 없어요. 크롬이나 사파리 브라우저에서 다시 시도해 주세요.");
+        cleanup();
+      }
+    }, 80);
+  };
+
   // 📤 충당 내역 보내기 - 그날 충당표를 이미지로 만들어 폰 공유창(카톡·문자 등)을 바로 열어요
   const loadHtml2canvas_ = () => {
     if (window.html2canvas) return Promise.resolve(window.html2canvas);
@@ -12810,13 +12873,92 @@ ${scope} .pt{text-align:right;font-size:9px;color:#777;margin-top:1.5mm}`;
     }, "↔ 폭맞춤"), /*#__PURE__*/React.createElement("button", {
       style: {
         ...barBtn,
+        background: dvPrint ? "#7F77DD" : barBtn.background
+      },
+      disabled: docView.loading,
+      onClick: () => setDvPrint(dvPrint ? null : {
+        from: curD,
+        to: curD
+      })
+    }, "🖨️ 출력"), /*#__PURE__*/React.createElement("button", {
+      style: {
+        ...barBtn,
         background: "transparent",
         fontSize: "20px",
         padding: "4px 8px"
       },
-      onClick: () => setDocView(null),
+      onClick: () => {
+        setDvPrint(null);
+        setDocView(null);
+      },
       "aria-label": "닫기"
-    }, "✕"))), /*#__PURE__*/React.createElement("div", {
+    }, "✕"))), dvPrint && !docView.loading && /*#__PURE__*/React.createElement("div", {
+      style: {
+        background: "#EEEDFE",
+        color: "#26215C",
+        display: "flex",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: "6px",
+        padding: "8px 12px",
+        fontSize: "14px",
+        fontWeight: 700
+      }
+    }, /*#__PURE__*/React.createElement("span", null, "🖨️ 출력할 날짜"), /*#__PURE__*/React.createElement("select", {
+      value: dvPrint.from,
+      onChange: e => {
+        const v = e.target.value;
+        setDvPrint(pp => ({
+          from: v,
+          to: pp.to < v ? v : pp.to
+        }));
+      },
+      style: {
+        padding: "5px 6px",
+        borderRadius: "6px",
+        border: "1px solid #AFA9EC",
+        fontSize: "14px"
+      }
+    }, dates.map(d => /*#__PURE__*/React.createElement("option", {
+      key: d,
+      value: d
+    }, `${Number(d.slice(5, 7))}/${Number(d.slice(8))} (${WEEKDAYS[new Date(d + "T00:00:00").getDay()]})`))), /*#__PURE__*/React.createElement("span", null, "~"), /*#__PURE__*/React.createElement("select", {
+      value: dvPrint.to,
+      onChange: e => {
+        const v = e.target.value;
+        setDvPrint(pp => ({
+          from: pp.from > v ? v : pp.from,
+          to: v
+        }));
+      },
+      style: {
+        padding: "5px 6px",
+        borderRadius: "6px",
+        border: "1px solid #AFA9EC",
+        fontSize: "14px"
+      }
+    }, dates.map(d => /*#__PURE__*/React.createElement("option", {
+      key: d,
+      value: d
+    }, `${Number(d.slice(5, 7))}/${Number(d.slice(8))} (${WEEKDAYS[new Date(d + "T00:00:00").getDay()]})`))), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontWeight: 400,
+        color: "#534AB7"
+      }
+    }, dates.filter(d => d >= dvPrint.from && d <= dvPrint.to).length, "장"), /*#__PURE__*/React.createElement("button", {
+      style: {
+        marginLeft: "auto",
+        border: "none",
+        background: "#534AB7",
+        color: "#fff",
+        borderRadius: "8px",
+        padding: "7px 14px",
+        fontSize: "14px",
+        fontWeight: 800,
+        cursor: "pointer"
+      },
+      onClick: () => printFillDocs_(dates.filter(d => d >= dvPrint.from && d <= dvPrint.to))
+    }, "인쇄")), /*#__PURE__*/React.createElement("div", {
       style: {
         background: "#3a3f47",
         color: "#fff",
