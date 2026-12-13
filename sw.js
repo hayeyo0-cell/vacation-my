@@ -2,19 +2,20 @@
 // v2: 캐시 우선 → 네트워크 우선으로 변경 (온라인일 땐 항상 최신 버전, 오프라인일 때만 캐시 사용)
 // 문양 앱 전용 캐시 이름 - 경산 휴가앱과 같은 주소(origin)라 캐시 저장소를 같이 써서, 이름을 분리했어요.
 const CACHE_PREFIX = "vacation-munyang-";
-const CACHE_NAME = CACHE_PREFIX + "v1";
+const CACHE_NAME = CACHE_PREFIX + "v2";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./app.js",
   "./manifest.json",
-  "./icon-192.png",
-  "./icon-512.png",
+  "./icon-192-v2.png",
+  "./icon-512-v2.png",
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+    // 파일 하나가 없어도(예: 아이콘 이름 변경) 설치가 멈추지 않게 하나씩 담아요
+    caches.open(CACHE_NAME).then((cache) => Promise.all(APP_SHELL.map((u) => cache.add(u).catch(() => null))))
   );
   self.skipWaiting();
 });
